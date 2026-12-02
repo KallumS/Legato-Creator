@@ -29,7 +29,8 @@ release. When in doubt, do what Good Idea does.
 | `docs/HANDOVER.md` | The prompt to start a fresh session with. |
 | `docs/COLOUR.md`, `docs/apple-hig-review.md` | The window's colours and the HIG review. |
 | `index.xml` | The ReaPack index. |
-| `docs/Legato Creator backup 021226.odt` | The first session's conversation - your words and the replies, no tool output - as Good Idea keeps its own. |
+| `docs/Legato Creator backup 021226.odt` | The first session's conversation, start to finish - your words and the replies, no tool output - as Good Idea keeps its own. |
+| `tools/backup_chat.py` | Makes such a backup from a session's transcript (`~/.claude/projects/…/<session>.jsonl`). |
 
 ## How a join is made (`Legato Creator.jsfx`)
 

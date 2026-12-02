@@ -1,0 +1,66 @@
+"""Back up a Claude Code session's chat as an OpenDocument text file, the
+way Good Idea keeps its own: the user's messages and the replies, in order,
+without tool calls or their output.
+
+    python3 tools/backup_chat.py ~/.claude/projects/<project>/<session>.jsonl \
+        "docs/Legato Creator backup DDMMYY.odt"
+
+The transcript is the session's .jsonl under ~/.claude/projects/ (the
+newest one for this project is the current session)."""
+import json, sys, zipfile
+from xml.sax.saxutils import escape
+
+src, out = sys.argv[1], sys.argv[2]
+turns = []
+for line in open(src):
+    e = json.loads(line)
+    t = e.get("type")
+    if t not in ("user", "assistant") or e.get("isMeta"):
+        continue
+    c = e["message"]["content"]
+    texts = [c] if isinstance(c, str) else [b["text"] for b in c if b.get("type") == "text"]
+    for s in texts:
+        s = s.strip()
+        if not s or s.startswith("<") or "worker process was restarted" in s:
+            continue
+        turns.append((t, s))
+
+def para(style, s):
+    return '<text:p text:style-name="%s">%s</text:p>' % (style, escape(s).replace("\t", "<text:tab/>"))
+
+import datetime
+body = [para("Title", "Legato Creator - chat backup, %s" % datetime.date.today().strftime("%-d %B %Y"))]
+prev = None
+for who, s in turns:
+    if who != prev:
+        body.append('<text:h text:style-name="Who" text:outline-level="2">%s</text:h>' % ("You" if who == "user" else "Claude"))
+        prev = who
+    for ln in s.split("\n"):
+        body.append(para("You" if who == "user" else "Body", ln))
+
+content = """<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+ xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.2">
+<office:automatic-styles>
+ <style:style style:name="Title" style:family="paragraph"><style:text-properties fo:font-size="18pt" fo:font-weight="bold"/></style:style>
+ <style:style style:name="Who" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.4cm"/><style:text-properties fo:font-size="12pt" fo:font-weight="bold"/></style:style>
+ <style:style style:name="You" style:family="paragraph"><style:text-properties fo:font-style="italic"/></style:style>
+ <style:style style:name="Body" style:family="paragraph"/>
+</office:automatic-styles>
+<office:body><office:text>
+%s
+</office:text></office:body></office:document-content>""" % "\n".join(body)
+
+manifest = """<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">
+ <manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/>
+ <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
+</manifest:manifest>"""
+
+with zipfile.ZipFile(out, "w") as z:
+    z.writestr(zipfile.ZipInfo("mimetype"), "application/vnd.oasis.opendocument.text", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/manifest.xml", manifest, compress_type=zipfile.ZIP_DEFLATED)
+    z.writestr("content.xml", content, compress_type=zipfile.ZIP_DEFLATED)
+print(len(turns), "passages")
