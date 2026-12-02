@@ -79,7 +79,7 @@ def render(notes, sr=48000, length=None, release=0.4, attack=0.05,
 # ---- the host --------------------------------------------------------------
 
 def run(audio, notes=(), sr=48000, tap=True, midithru=False, sliders=None,
-        block=512, track=3, extra_after=(), watches=(), main=None, tap_track=None):
+        block=512, track=3, extra_after=(), watches=(), main=None, tap_track=None, midiout=False):
     """Run audio through [tap] -> instrument -> Legato Creator.
 
     notes are MIDI events as (time s, status, data1, data2) or note tuples
@@ -100,6 +100,7 @@ def run(audio, notes=(), sr=48000, tap=True, midithru=False, sliders=None,
         out = os.path.join(d, "out.f32")
         mid = os.path.join(d, "m.txt")
         wat = os.path.join(d, "watch.txt")
+        mo = os.path.join(d, "midiout.txt")
         np.asarray(audio, dtype=np.float32).tofile(inp)
         with open(mid, "w") as f:
             for e in events:
@@ -107,6 +108,8 @@ def run(audio, notes=(), sr=48000, tap=True, midithru=False, sliders=None,
         cmd = ["srate %d" % sr, "block %d" % block,
                "input %s 2" % inp, "output %s" % out, "midi %s" % mid,
                "midithru %d" % (1 if midithru else 0), "watchfile %s" % wat]
+        if midiout:
+            cmd.append("midiout %s" % mo)
         if tap:
             cmd.append("track %d" % (track if tap_track is None else tap_track))
             cmd.append("fx %s" % TAP)
@@ -138,6 +141,10 @@ def run(audio, notes=(), sr=48000, tap=True, midithru=False, sliders=None,
                     dumps[parts[0]] = float(parts[1])
                 except ValueError:
                     pass
+        if midiout:
+            with open(mo) as f:
+                dumps["_midi"] = [tuple(int(v) for v in line.split()) for line in f if line.strip()]
+            dumps["_midi_in"] = events
         watch = None
         if watches and os.path.exists(wat):
             watch = np.loadtxt(wat, ndmin=2)

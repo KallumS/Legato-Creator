@@ -1,0 +1,234 @@
+"""The window, against Apple's HIG Foundations as Good Idea applies them
+(docs/apple-hig-review.md), read from the host's drawing log: every word
+7:1 on what is under it, 13-point text grown by Text Size, controls 28
+points tall, the message at the top, nothing off the edge, the keyboard,
+nothing carried by colour alone. And the sliders' words (decision 0030's
+rules: labels in sentence case, values in title style)."""
+
+import os
+import subprocess
+import sys
+import tempfile
+
+import lc
+
+S = lc.Suite("window")
+SR = 48000
+
+GROUND = (0x23, 0x27, 0x2E)
+TEXT = (0xDD, 0xE1, 0xE7)
+DIM = (0xB0, 0xB6, 0xC0)
+WARN = (0xFF, 0x9E, 0x96)
+CONTROL = (0xA9, 0xAF, 0xBA)
+INK = (0x14, 0x17, 0x1C)
+ACCENT = (0xFF, 0xF2, 0x00)
+FOCUS = (0xF2, 0xF4, 0xF7)
+
+
+def lum(c):
+    def ch(v):
+        v = v / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (ch(v) for v in c)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    la, lb = lum(a), lum(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def col(parts):
+    return tuple(int(round(float(v) * 255)) for v in parts[:3])
+
+
+def frames(notes=None, shots=(), tap=True, setup=()):
+    """Run the notes, then draw a frame for each shot. A shot is a list of
+    host commands to run after the audio, ending in a frame. Returns a list of
+    frames: each {'w','h','items':[...], 'clear': rgb}, plus the dumps."""
+    notes = notes if notes is not None else [(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100),
+                                             (2.45, 3.0, 64, 100), (3.0, 3.5, 64, 100)]
+    x = lc.render(notes or [(0.5, 1.0, 60, 100)], SR)
+    with tempfile.TemporaryDirectory() as d:
+        log = os.path.join(d, "g.log")
+        after = list(setup) + ["gfxlog %s" % log]
+        for shot in shots:
+            after.extend(shot)
+        after += ["dump FX slider8"]
+        y, dumps, out, _ = lc.run(x, notes, SR, tap=tap, extra_after=after)
+        result = []
+        cur = None
+        with open(log) as f:
+            for line in f:
+                line = line.rstrip("\n")
+                if line.startswith("frame "):
+                    p = line.split()
+                    cur = {"w": float(p[1]), "h": float(p[2]), "items": [], "clear": GROUND, "menus": []}
+                elif line.startswith("clear "):
+                    cur["clear"] = col(line.split()[1:4])
+                elif line.startswith("rect "):
+                    p = line.split()
+                    cur["items"].append(("rect", [float(v) for v in p[1:5]], int(p[5]), col(p[6:9])))
+                elif line.startswith("line "):
+                    p = line.split()
+                    cur["items"].append(("line", [float(v) for v in p[1:5]], 0, col(p[5:8])))
+                elif line.startswith("text "):
+                    head, s = line.split("|", 1)
+                    p = head.split()
+                    cur["items"].append(("text", [float(v) for v in p[1:5]], float(p[9]), col(p[5:8]), s))
+                elif line.startswith("menu "):
+                    cur["menus"].append(line.split("|", 1)[1])
+                elif line == "endframe":
+                    result.append(cur)
+        return result, dumps
+
+
+def frame(w, h, retina=1, mx=-1, my=-1, cap=0):
+    return "frame FX %d %d %g %g %g %g" % (w, h, retina, mx, my, cap)
+
+
+def texts(fr):
+    return [it for it in fr["items"] if it[0] == "text"]
+
+
+def under(fr, k):
+    """The colour under item k: the last filled rect drawn before it that holds
+    its middle, else the window's ground."""
+    x, y, w, h = fr["items"][k][1]
+    cx, cy = x + w / 2, y + h / 2
+    bg = fr["clear"]
+    for it in fr["items"][:k]:
+        if it[0] == "rect" and it[2] == 1:
+            rx, ry, rw, rh = it[1]
+            if rx <= cx <= rx + rw and ry <= cy <= ry + rh:
+                bg = it[3]
+    return bg
+
+
+def button(fr):
+    """The Text Size… button: the filled rect its label sits on."""
+    for k, it in enumerate(fr["items"]):
+        if it[0] == "text" and it[4] == "Text Size…":
+            for r in fr["items"][:k][::-1]:
+                if r[0] == "rect" and r[2] == 1:
+                    return r[1], it
+    return None, None
+
+
+# ---- the sliders' words ---------------------------------------------------------
+with tempfile.TemporaryDirectory() as d:
+    cf = os.path.join(d, "c.txt")
+    with open(cf, "w") as f:
+        f.write("fx %s\nrun\nsliders 1\n" % lc.MAIN)
+    out = subprocess.run([lc.HOST, cf], capture_output=True, text=True).stdout
+sl = {}
+for line in out.splitlines():
+    p = line.split("|")
+    head = p[0].split()
+    sl[int(head[1])] = {"hidden": head[6] == "1", "label": p[1], "values": p[2:]}
+want = {1: "Transition time (ms)", 2: "Style", 3: "Attack hide (ms)", 4: "Loudness dip (dB)",
+        5: "Old note cut (dB)", 6: "Largest leap (semitones)", 7: "Gap allowed (ms)", 8: "Text size (%)"}
+S.check({k: v["label"] for k, v in sl.items()} == want, "the sliders and their labels, in sentence case")
+S.check(sl[2]["values"] == ["Legato", "Slide", "By Velocity"], "Style's values in title style")
+S.check(sl[8]["hidden"] and not any(sl[k]["hidden"] for k in range(1, 8)),
+        "Text size is kept out of the sliders (the window has Text Size…); the rest are REAPER's own sliders")
+
+# ---- every size: words 7:1, 13 points grown, 28-point button, nothing off the edge --
+shots = []
+sizes = [(640, 300, 1, 100), (640, 300, 2, 100), (400, 300, 1, 100), (800, 375, 1, 125),
+         (960, 450, 1, 150), (1280, 600, 1, 200), (400, 600, 1, 200), (640, 140, 1, 100)]
+for w, h, ret, pct in sizes:
+    shots.append(["set FX 8 %d" % pct, frame(w, h, ret)])
+frs, _ = frames(shots=shots)
+for (w, h, ret, pct), fr in zip(sizes, frs):
+    sc = ret * pct / 100
+    name = "%dx%d at %d%%%s" % (w, h, pct, ", Retina" if ret == 2 else "")
+    ts = texts(fr)
+    S.check(all(abs(t[2] - round(13 * sc)) < 0.6 for t in ts), name + ": all text at %d points" % round(13 * sc))
+    worst = min(contrast(t[3], under(fr, fr["items"].index(t))) for t in ts)
+    S.check(worst >= 7.0, name + ": every word 7:1 or more on what is under it (least %.1f:1)" % worst)
+    off = [t for t in ts if t[1][0] < 0 or t[1][0] + t[1][2] > w + 0.5 or t[1][1] < 0 or t[1][1] + t[1][3] > h + 0.5]
+    S.check(not off, name + ": no words run off the window" + ("" if not off else " (%s)" % off[0][4]))
+    shapes = [it for it in fr["items"] if it[0] in ("rect", "line")]
+    out_s = [it for it in shapes if it[1][0] < -0.5 or it[1][1] < -0.5 or
+             (it[0] == "rect" and (it[1][0] + it[1][2] > w + 0.5 or it[1][1] + it[1][3] > h + 0.5))]
+    S.check(not out_s, name + ": nothing drawn off the window")
+    b, label = button(fr)
+    S.check(b is not None and abs(b[3] - 28 * sc) < 0.6 and b[2] >= max(28 * sc, label[1][2] + 24 * sc - 0.6),
+            name + ": Text Size… is 28 points tall and wider than its label")
+    overlap = [t for t in ts if t is not label and b and not (t[1][0] + t[1][2] <= b[0] or t[1][0] >= b[0] + b[2]
+                                                             or t[1][1] + t[1][3] <= b[1] or t[1][1] >= b[1] + b[3])]
+    S.check(not overlap, name + ": no words under the button")
+    first = min((t for t in ts if t is not label), key=lambda t: t[1][1])
+    S.check(first[4].startswith("Reading"), name + ": the message is at the top")
+
+# The picture and the line that explains it give way first in a short window.
+fr = frs[-1]
+S.check(not any(it[0] == "line" for it in fr["items"]) and not any("Grey bars" in t[4] for t in texts(fr)),
+        "640x140: no room for the picture, so neither it nor its legend")
+fr = frs[0]
+S.check(any(it[0] == "line" for it in fr["items"]) and any("Grey bars" in t[4] for t in texts(fr)),
+        "640x300: the picture and its legend")
+
+# ---- colours keep their meanings; not colour alone -----------------------------
+fr = frs[0]
+S.check(all(t[3] != ACCENT for t in texts(fr)), "no words in the accent yellow (it means on)")
+joins = [it for it in fr["items"] if it[0] == "line"]
+S.check(joins and all(it[3] == ACCENT for it in joins), "the joins are yellow lines")
+bars = [it for it in fr["items"] if it[0] == "rect" and it[2] == 1 and it[3] == CONTROL and it[1][3] < 20]
+S.check(len(bars) == 4, "the four notes are grey bars (%d)" % len(bars))
+S.check(any("Grey bars are the notes. Yellow lines are the joins" in t[4] for t in texts(fr))
+        or any("Grey bars are the notes." in t[4] for t in texts(fr)),
+        "the legend names both colours and both shapes")
+done = [t[4] for t in texts(fr) if t[4].startswith("Joined")]
+S.check(done == ["Joined 2 notes. Left 1 alone: 1 repeated."], "what was done, in words (%s)" % done)
+
+# The warning: words in the warning red, saying what to do.
+frs2, _ = frames(shots=[[frame(640, 300)]], tap=False)
+msg = [t for t in texts(frs2[0]) if t[4].startswith("No notes")]
+S.check(msg and msg[0][3] == WARN, "no notes arriving: said in the warning colour")
+whole = " ".join(t[4] for t in texts(frs2[0]) if t[3] == WARN)
+S.check(whole == "No notes are arriving. Put Legato Creator MIDI before your instrument on this track.",
+        "and it says what to do (%s)" % whole)
+frs3, _ = frames(notes=[(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)], shots=[[frame(640, 300)]])
+S.check(any(t[4] == "Joined 1 note." for t in texts(frs3[0])), "one join reads “Joined 1 note.”")
+
+# ---- the keyboard and Text Size… ------------------------------------------------
+frs4, dumps = frames(shots=[["key 61", frame(640, 300, cap=4)]])
+S.check(dumps["slider8"] == 125, "Cmd+= makes the text larger (%g%%)" % dumps["slider8"])
+frs4, dumps = frames(shots=[["set FX 8 150", "key 45", frame(640, 300, cap=4)]])
+S.check(dumps["slider8"] == 125, "Cmd+- makes it smaller (%g%%)" % dumps["slider8"])
+frs4, dumps = frames(shots=[["set FX 8 200", "key 48", frame(640, 300, cap=4)]])
+S.check(dumps["slider8"] == 100, "Cmd+0 puts it back to 100%")
+frs4, dumps = frames(shots=[["key 61", "key 61", "key 61", "key 61", "key 61", frame(640, 300, cap=4)]])
+S.check(dumps["slider8"] == 200, "never larger than 200%")
+frs4, dumps = frames(shots=[["key 61", frame(640, 300, cap=0)]])
+S.check(dumps["slider8"] == 100, "= alone, without Cmd, changes nothing")
+frs4, dumps = frames(shots=[["key 9", frame(640, 300)]])
+ring = [it for it in frs4[0]["items"] if it[0] == "rect" and it[2] == 0 and it[3] == FOCUS]
+S.check(len(ring) == 1, "Tab puts a ring round Text Size… (near-white, not the yellow)")
+frs4, dumps = frames(shots=[["key 9", frame(640, 300)], ["key 13", "menu 4", frame(640, 300)]])
+S.check(frs4[1]["menus"] == ["!100%|125%|150%|200%"], "Return opens its menu, the size in use ticked")
+S.check(dumps["slider8"] == 200, "choosing 200% sets it")
+frs4, dumps = frames(shots=[["key 9", "key 27", frame(640, 300)]])
+S.check(not [it for it in frs4[0]["items"] if it[0] == "rect" and it[2] == 0 and it[3] == FOCUS], "Esc lets go of it")
+b, _ = button(frs[0])
+frs4, dumps = frames(shots=[["menu 2", frame(640, 300, 1, b[0] + 5, b[1] + 5, 1)]])
+S.check(frs4[0]["menus"] == ["!100%|125%|150%|200%"] and dumps["slider8"] == 125, "a click on Text Size… opens it too")
+
+# ---- Legato Creator MIDI's window ---------------------------------------------
+with tempfile.TemporaryDirectory() as d:
+    cf = os.path.join(d, "c.txt")
+    log = os.path.join(d, "g.log")
+    with open(cf, "w") as f:
+        f.write("fx %s\nrun\ngfxlog %s\nframe 1 420 64 1 0 0 0\n" % (lc.TAP, log))
+    subprocess.run([lc.HOST, cf], capture_output=True, text=True)
+    tl = [line for line in open(log) if line.startswith("text ")]
+    clear = [line for line in open(log) if line.startswith("clear ")]
+tcols = [col(line.split("|")[0].split()[5:8]) for line in tl]
+S.check(len(tl) == 2 and clear and col(clear[0].split()[1:4]) == GROUND,
+        "Legato Creator MIDI's window: two lines on the house ground")
+S.check(all(contrast(c, GROUND) >= 7 for c in tcols), "and both 7:1")
+S.check(all(float(line.split()[1]) + float(line.split()[3]) <= 420 for line in tl), "and within 420 points")
+
+sys.exit(S.done())

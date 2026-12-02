@@ -416,7 +416,7 @@ int main(int argc, char **argv) {
   struct SetS { int fx, idx; double v; };
   std::vector<SetS> sets;
   std::vector<std::pair<int, std::string>> watches;
-  std::string watchPath;
+  std::string watchPath, midiOutPath;
 
   char line[4096];
   bool audioDone = false;
@@ -435,6 +435,7 @@ int main(int argc, char **argv) {
     else if (c == "midi") midiPath = rest;
     else if (c == "midithru") midithru = atoi(rest.c_str()) != 0;
     else if (c == "watchfile") watchPath = rest;
+    else if (c == "midiout") midiOutPath = rest;
     else if (c == "instrument") chain.push_back({true, nullptr});
     else if (c == "fx") {
       Fx *fx = new Fx();
@@ -476,6 +477,7 @@ int main(int argc, char **argv) {
       }
       std::vector<float> output(frames * 2, 0);
       FILE *wf = watchPath.empty() ? nullptr : fopen(watchPath.c_str(), "w");
+      FILE *mo = midiOutPath.empty() ? nullptr : fopen(midiOutPath.c_str(), "w");
       size_t ev = 0;
       for (long pos = 0; pos < frames; pos += block) {
         int n = (int)std::min<long>(block, frames - pos);
@@ -499,6 +501,7 @@ int main(int argc, char **argv) {
         }
         for (int c = 0; c < 2; c++)
           for (int i = 0; i < n; i++) output[(pos + i) * 2 + c] = (float)buf[c][i];
+        if (mo) for (auto &e : midi) fprintf(mo, "%ld %d %d %d\n", pos + e.offset, e.m1, e.m2, e.m3);
         if (wf && !watches.empty()) {
           fprintf(wf, "%ld", pos);
           for (auto &w : watches) {
@@ -509,6 +512,7 @@ int main(int argc, char **argv) {
         }
       }
       if (wf) fclose(wf);
+      if (mo) fclose(mo);
       if (!outPath.empty()) {
         FILE *f = fopen(outPath.c_str(), "wb");
         fwrite(output.data(), sizeof(float), output.size(), f);

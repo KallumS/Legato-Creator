@@ -22,6 +22,7 @@ A command file, one command a line:
 | `slider FX N value` | set a slider before the run |
 | `watch FX var`, `watchfile f` | write variables at the end of every block |
 | `output out.f32` | the chain's output, stereo |
+| `midiout m.txt` | the MIDI that leaves the chain, as `midi` reads it |
 | `run` | play the whole input through the chain |
 
 After `run`: `dump FX var`, `dumpmem FX addr count`, `sliders FX`,

@@ -22,6 +22,7 @@ out_pin:right
 
 @init
 gfx_ext_retina = 1;
+gfx_clear = 35 + 39 * 256 + 46 * 65536;   // the house ground, #23272E
 SLOT = 512;
 RING = 64;
 
@@ -54,8 +55,7 @@ while (midirecv(ofs, m1, m2, m3)) (
 );
 
 @gfx 420 64
-// The house scheme (docs/COLOUR.md): dark cool-grey ground, body text 7:1.
-gfx_clear = 35 + 39 * 256 + 46 * 65536;
+// The house scheme (docs/COLOUR.md): dark cool-grey ground, text 7:1.
 scale = gfx_ext_retina > 0 ? gfx_ext_retina : 1;
 gfx_setfont(1, "Arial", 13 * scale);
 gfx_set(221/255, 225/255, 231/255);
