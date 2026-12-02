@@ -9,6 +9,7 @@ import lc
 
 S = lc.Suite("sound")
 SR = 48000
+JOINS = 868480   # where the first join record sits in Legato Creator's memory (JN)
 
 
 def join(a=60, b=62, sr=SR, over=0.05, b_end=2.5, sliders=None, vel=100, **kw):
@@ -111,8 +112,11 @@ for a, b in ((60, 62), (62, 60), (60, 61), (60, 67), (67, 60), (60, 72), (72, 60
 for tr in (-12, 12):
     notes = [(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)]
     x = lc.render(notes, SR, transpose=tr)
-    y, d, _, _ = lc.run(x, notes, SR)
+    y, d, out, _ = lc.run(x, notes, SR, extra_after=["dumpmem FX %d 11" % JOINS])
     ya = lc.aligned(y)
+    pa = float(out.splitlines()[-1].split()[10])
+    S.check(abs(pa / (SR / lc.hz(60 + tr)) - 1) < 0.005,
+            "sounding an octave %s: reads C4's cycle as the one it hears (%.1f samples, want %.1f)" % ("down" if tr < 0 else "up", pa, SR / lc.hz(60 + tr)))
     p = path(ya, SR, 60, 62, 1.30, 1.75, transpose=tr)
     t_arr = arrival(p, lc.hz(62 + tr), 1.35)
     S.check(t_arr is not None and t_arr <= 1.54, "sounding an octave %s: arrives on time" % ("down" if tr < 0 else "up"))
@@ -198,9 +202,10 @@ S.check(np.max(np.abs(np.diff(e[sel]))) < 2.0, "and gets there smoothly (largest
 
 # ---- a note lifted before its attack is over ---------------------------------
 
-x, ya, d = join(60, 62, b_end=1.56)
-S.check(lc.rms_db(ya, SR, 1.65, 1.9) <= lc.rms_db(x, SR, 1.65, 1.9) + 0.5,
-        "D4 lifted after 60 ms: the copy stops with it, nothing hangs on")
+x, ya, d = join(60, 62, b_end=1.56, sliders={5: 0})
+i0, i1 = int(1.595 * SR), int(1.63 * SR)
+S.check(np.max(np.abs(ya[i0:i1] - x[i0:i1])) < 1e-6,
+        "D4 lifted after 60 ms: the copy stops with it - 35 ms later it is the instrument's own release")
 
 # ---- a fast run -----------------------------------------------------------------
 

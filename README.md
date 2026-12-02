@@ -1,0 +1,173 @@
+# Legato Creator
+
+Legato for sample libraries that don't have it - made from the library's
+own sound, in REAPER.
+
+Orchestral libraries are judged on their legato: how one note of a line
+flows into the next. A library without good legato plays every note as a
+new note - each with its own bow scratch or tongued start, the old note
+ringing on underneath if the notes overlap. Legato Creator sits after the
+instrument and, wherever your MIDI makes a legato line, joins the notes
+the way a legato patch does: the old note glides into the new one, the new
+note's attack is hidden, the loudness carries across, and the old note
+stops ringing.
+
+It does it with **the instrument's own sound**: the glide is the end of the
+old note, cut into single cycles of its own waveform and laid back down at
+the new spacing, so its tone colour stays the instrument's. Nothing is
+borrowed from another library.
+
+[`docs/LEGATO.md`](docs/LEGATO.md) is the research behind it: what legato
+is on real instruments, how sample libraries record and script it (true
+legato, transition samples, velocity speeds, the delay), why some
+libraries' legato is poor, and how each part of a legato patch maps to what
+Legato Creator does.
+
+## Two plug-ins, one each side of the instrument
+
+```
+  MIDI ─► Legato Creator MIDI ─► your instrument ─► Legato Creator ─► out
+```
+
+- **Legato Creator MIDI** goes *before* the instrument. It changes nothing;
+  it passes your notes on to Legato Creator, because most instruments
+  (Kontakt among them) don't pass MIDI through.
+- **Legato Creator** goes *after* the instrument. It does the work.
+
+They find each other by track - nothing to set. If your instrument does
+pass its MIDI on, Legato Creator can work on its own, but use both anyway:
+it is the reliable way.
+
+## What you'll hear
+
+Take C4 held into D4, the notes overlapping a little, on a strings patch
+with no legato:
+
+- **Before**: C4, then a second bow stroke starting D4 - a scratch, a swell
+  - with C4's release ringing on under it for half a second.
+- **After**: C4 bends up into D4 over about 45 ms, the new pitch arriving
+  right on D4's note-on, a touch quieter in the middle of the change as a
+  real one is. D4's own scratch is gone (30 dB quieter, measured), and 100
+  ms later D4's own sustain takes over, at D4's own loudness. C4's ringing
+  under it is 23-24 dB quieter at its own harmonics; D4's are untouched.
+
+A note is joined to the one before when it's a line, as a legato patch
+decides it: one note held (or just released - within *Gap allowed*), a
+different note, no more than an octave away. **Chords, notes struck
+together, repeated notes, leaps over the octave and notes after a rest are
+left exactly as the instrument plays them.** The window counts both.
+
+Fast runs work: a run of eight 100 ms notes is joined all the way, every
+note in tune, every attack 26 dB or more quieter.
+
+## The settings
+
+| | |
+| --- | --- |
+| **Transition time** | How long a change of note takes, 20-250 ms. 90 ms is a natural finger change on strings; shorter for runs and woodwinds, longer for a lazier join. |
+| **Style** | **Legato** - the pitch changes in the middle of the transition, like a finger or a slur. **Slide** - it moves the whole way, two and a half times as long: an audible portamento. **By Velocity** - soft notes (under 64) slide; harder ones are quicker the harder you play, as in many libraries. |
+| **Attack hide** | How long the copy covers the new note before handing over to its own sound, 30-300 ms. Long enough to hide the library's attack: 100 ms suits most strings; longer for slow-swelling patches. |
+| **Loudness dip** | How much quieter the middle of a change is, 0-6 dB. |
+| **Old note cut** | How far the old note's ringing under the new one is taken down, 0-40 dB. 0 leaves the library's release as it is. |
+| **Largest leap** | The widest interval that's joined, 1-24 semitones. Wider leaps are left as separate notes. |
+| **Gap allowed** | How long after the last note ends a new note still counts as joined, 0-250 ms. Longer than that is a rest. |
+
+Every setting is a REAPER slider, so it can be automated - a passage of
+slides, a run with a shorter transition.
+
+## The window
+
+At the top, where the notes are coming from - or, in red, that none are,
+and what to do. Then what it has done since you pressed play: "Joined 12
+notes. Left 3 alone: 2 in chords, 1 leap over 12 semitones." Then the
+last six seconds you heard: the notes as grey bars, each join as a yellow
+line showing the glide it made.
+
+**Text Size…** at the top right makes the window's words larger, up to
+200%; Cmd+= and Cmd+- (Ctrl on Windows) do the same, Cmd+0 puts it back.
+Tab puts a ring round the button, Return opens it, Esc lets go. A plug-in
+window can't make itself bigger, so if you grow the text, grow the window
+too: in a small window the picture and the smaller print give way first.
+
+## Timing
+
+Legato Creator looks 250 ms ahead - that's how its glide can start before
+the new note and arrive right on it - and tells REAPER, which plays the
+track 250 ms early to make up for it. On playback and render it's in time
+with everything else; **playing live through it, you'll hear it 250 ms
+late**, as with legato libraries that are timed for their own transitions.
+Record your part first, or bypass it while you play.
+
+## What it can't do
+
+- **It can't invent sounds the library never made.** The join is the old
+  note's sound moved to the new pitch, which is most of what a real slur
+  is, but not the extra noise of one - a bow's grind on a shift, a brass
+  lip's blip.
+- **Big leaps** (towards an octave) are the old note's tone at the new pitch
+  for the length of the join; the shorter the join, the less you notice.
+- **Semitones**: the two notes are too close for their lowest frequencies
+  to be told apart, so the old note's fundamental rings on as the library
+  plays it; from its second harmonic up it's cut.
+- **One line per track.** Chords and divisi are left alone; split lines
+  onto their own tracks to have each joined. MIDI channels aren't told
+  apart.
+- **Pitched, sustained instruments only.** Strings, winds, brass, voices.
+  Not percussion, not plucked or struck instruments.
+- **It hasn't been heard in REAPER yet.** Everything above was measured by
+  running the plug-ins themselves against a stand-in library (see
+  *Checking it*). How it sounds with your libraries is the real test -
+  please say what you hear.
+
+## Installing
+
+Needs REAPER 6.74 or later (for `get_host_placement`, which lets the two
+plug-ins find each other by track).
+
+- **With ReaPack**: Extensions -> ReaPack -> Import repositories, paste
+  `https://raw.githubusercontent.com/KallumS/Legato-Creator/main/index.xml`,
+  then Browse packages, find Legato Creator and Install. That link only
+  works once this has been merged into the main branch.
+- **By hand**: Options -> Show REAPER resource path in explorer/finder, go
+  into `Effects/`, and put both files from this repository's `effects`
+  folder there:
+
+  ```
+  Effects/
+    Legato Creator.jsfx
+    Legato Creator MIDI.jsfx
+  ```
+
+Then on the instrument's track: add **JS: Legato Creator MIDI** before the
+instrument and **JS: Legato Creator** after it.
+
+### If something goes wrong
+
+**It says no notes are arriving.** Legato Creator MIDI isn't before the
+instrument on the same track (or is bypassed). Put it first in the chain.
+
+**Nothing is joined.** Check the count in the window: if it says your notes
+were left alone "in chords", the notes start together or more than one is
+held - legato is one line at a time. If it says nothing at all, the notes
+have gaps longer than *Gap allowed*: overlap them slightly, as you would for
+a legato library, or raise it.
+
+**The join sounds late or early.** It's timed for playback; if you're
+playing live through it, it's 250 ms late by design (see *Timing*).
+
+## Checking it
+
+```
+tools/test.sh
+```
+
+builds a small JSFX host (`tools/host`, on WDL's EEL2 - the engine REAPER
+runs JSFX on), renders a stand-in library from MIDI (every note with its
+own scratchy attack, vibrato and a 400 ms release), runs it through the two
+real plug-ins, and measures what comes out: the pitch path of each join,
+the attack, the loudness, the old note's harmonics, every slider doing what
+it says, which notes are joined and which aren't, MIDI passing through
+untouched, and the window - every word 7:1 on what's under it, nothing off
+the edge from 100% to 200%, the keys and the Text Size menu. 170 checks in
+all. Every test was proved by breaking the code on purpose and watching it
+fail (`tools/bite.sh`).

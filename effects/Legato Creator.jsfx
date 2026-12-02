@@ -749,7 +749,7 @@ u_left > 0 ? (
   sprintf(#u_more, " Left %d alone:", u_left); strcat(#u_done, #u_more);
   u_sep = 0;
   n_chord ? ( sprintf(#u_more, " %d in chords", n_chord); strcat(#u_done, #u_more); u_sep = 1; );
-  n_leap ? ( sprintf(#u_more, "%s %d a leap over %d semitones", u_sep ? "," : "", n_leap, maxleap); strcat(#u_done, #u_more); u_sep = 1; );
+  n_leap ? ( sprintf(#u_more, "%s %d %s over %d semitones", u_sep ? "," : "", n_leap, n_leap == 1 ? "leap" : "leaps", maxleap); strcat(#u_done, #u_more); u_sep = 1; );
   n_repeat ? ( sprintf(#u_more, "%s %d repeated", u_sep ? "," : "", n_repeat); strcat(#u_done, #u_more); u_sep = 1; );
   n_short ? ( sprintf(#u_more, "%s %d after a note too short to copy", u_sep ? "," : "", n_short); strcat(#u_done, #u_more); );
   strcat(#u_done, ".");

@@ -136,7 +136,8 @@ S.check(sl[8]["hidden"] and not any(sl[k]["hidden"] for k in range(1, 8)),
 # ---- every size: words 7:1, 13 points grown, 28-point button, nothing off the edge --
 shots = []
 sizes = [(640, 300, 1, 100), (640, 300, 2, 100), (400, 300, 1, 100), (800, 375, 1, 125),
-         (960, 450, 1, 150), (1280, 600, 1, 200), (400, 600, 1, 200), (640, 140, 1, 100)]
+         (960, 450, 1, 150), (1280, 600, 1, 200), (400, 600, 1, 200), (400, 300, 1, 200),
+         (640, 140, 1, 100)]
 for w, h, ret, pct in sizes:
     shots.append(["set FX 8 %d" % pct, frame(w, h, ret)])
 frs, _ = frames(shots=shots)
@@ -161,6 +162,25 @@ for (w, h, ret, pct), fr in zip(sizes, frs):
     S.check(not overlap, name + ": no words under the button")
     first = min((t for t in ts if t is not label), key=lambda t: t[1][1])
     S.check(first[4].startswith("Reading"), name + ": the message is at the top")
+    lines = [t for t in ts if t[3] == TEXT and t[1][1] < first[1][1] + 4 * (t[2] + 6 * sc) and not t[4].startswith("Joined")]
+    msg_lines = []
+    for t in sorted(lines, key=lambda t: t[1][1]):
+        if t[4].startswith("Joined"):
+            break
+        msg_lines.append(t)
+    S.check(len(msg_lines) <= 3, name + ": the message is never squeezed narrow (%d lines)" % len(msg_lines))
+
+# Every kind of note left alone makes the longest counts: in the smallest
+# window at 200% they shrink to the totals rather than run off.
+busy = [(0.5, 1.55, 60, 100), (1.5, 2.0, 62, 100), (2.0, 2.5, 77, 100), (2.5, 3.0, 77, 100),
+        (3.0, 3.5, 60, 100), (3.0, 3.5, 64, 100)]
+frb, _ = frames(notes=busy, shots=[["set FX 8 200", frame(400, 300)], ["set FX 8 100", frame(640, 300)]])
+tb = texts(frb[0])
+S.check(all(t[1][1] + t[1][3] <= 300.5 for t in tb), "400x300 at 200%, the longest counts: no words run off the window")
+S.check(any(t[4].startswith("Joined 1. Left") for t in tb), "  - they shrink to the totals")
+full = " ".join(t[4] for t in texts(frb[1]) if t[3] == TEXT)
+S.check("Joined 1 note. Left 4 alone: 1 in chords, 2 leaps over 12 semitones, 1 repeated." in full,
+        "640x300 at 100%: the same counts in full, in words")
 
 # The picture and the line that explains it give way first in a short window.
 fr = frs[-1]
