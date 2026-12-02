@@ -25,7 +25,8 @@ Before you change anything, please:
    "EEL2, learned the hard way" and "What has been learned".
 2. Read `docs/LEGATO.md` before any change to how a join sounds.
 3. Skim `docs/decisions/README.md` and the latest session log in
-   `docs/sessions/`.
+   `docs/sessions/`. The whole first conversation is in
+   `docs/Legato Creator backup 021226.odt`, if you need what I actually said.
 4. `pip install numpy` if needed, run `tools/test.sh` and confirm
    everything passes before you start.
 

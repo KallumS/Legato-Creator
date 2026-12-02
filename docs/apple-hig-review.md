@@ -56,7 +56,8 @@ so rather than counting it as met.
 
 `tests/test_window.py`, from the host's drawing log: every word 7:1 on what
 is under it, 13 points × the text size, the button's size, nothing off the
-window and nothing under the button at eight sizes, the message first, the
+window and nothing under the button at nine sizes, the message first and never
+squeezed into more than three lines, the longest counts shrinking to fit, the
 warning colour and words, the accent only on joins, the bars and lines, the
 keys, the menu, the ring. Each was broken on purpose and the suite failed
 (CLAUDE.md, *Proving a test bites*).
