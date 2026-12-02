@@ -1,0 +1,831 @@
+desc:Legato Creator
+//tags: legato orchestral transitions sample library
+//author: Kallum Shah
+//
+// Joins the notes of a line the way a legato patch does, for an instrument
+// that has no legato of its own - using the instrument's own sound.
+//
+// Put it AFTER your instrument, and Legato Creator MIDI BEFORE it, on the same
+// track (docs/LEGATO.md says why, and how libraries do it).
+//
+// What happens at each join (note B starting while note A is still held, or
+// within "Gap allowed" of it ending; a single line, not a chord):
+//
+//   1. A short way before B, the sound of A is taken over by a copy of
+//      itself, cut into single cycles of its own waveform and laid back
+//      down (pitch-synchronous overlap-add, TD-PSOLA). Played back at the
+//      same spacing it is A, sample for sample; played closer together or
+//      further apart it is A at a new pitch, with A's tone colour kept.
+//   2. That copy slides from A's pitch to B's along a smooth curve - quickly
+//      for Legato, the whole way for Slide - dipping a little in loudness in
+//      the middle, as a real change of note does, and moving from A's
+//      loudness to B's.
+//   3. B's own attack is hidden under it ("Attack hide"), and then B's own
+//      sustain takes over with a short crossfade.
+//   4. A's ringing release under B is taken down at A's harmonics only
+//      (where B has none of its own), so the old note does not hang on.
+//
+// It looks 250 ms ahead to do this, and tells REAPER so; REAPER plays the
+// track that much earlier on playback, so it stays in time. Playing live
+// through it, you will hear the delay.
+//
+// Memory map (local memory, items):
+//   HL, HR  raw input, 2^18 each, indexed by input sample
+//   PL, PR  the dry path after the old-note cut, 2^17 each
+//   FFTB    one FFT frame (complex, stereo packed as real + imaginary)
+//   WIN, GAIN, then the tables below.
+
+options:gmem=LegatoCreator
+in_pin:left
+in_pin:right
+out_pin:left
+out_pin:right
+
+slider1:90<20,250,1>Transition time (ms)
+slider2:0<0,2,1{Legato,Slide,By Velocity}>Style
+slider3:100<30,300,1>Attack hide (ms)
+slider4:1.5<0,6,0.1>Loudness dip (dB)
+slider5:24<0,40,1>Old note cut (dB)
+slider6:12<1,24,1>Largest leap (semitones)
+slider7:30<0,250,1>Gap allowed (ms)
+slider8:100<100,200,25>-Text size (%)
+
+@init
+gfx_ext_retina = 1;
+
+HN = 262144; HMASK = HN - 1;
+PN = 131072; PMASK = PN - 1;
+HL = 0; HR = HN;
+PL = 2 * HN; PR = PL + PN;
+FFTB = 786432;            // 12 * 65536: an FFT must not cross a 65,536 boundary
+WIN = 851968;
+GAIN = WIN + 8192;
+GR = GAIN + 8192;          // grains: 16 x 8
+GRN = 16; GRF = 8;
+JN = GR + GRN * GRF;       // joins: 64 x 32
+JRING = 64; JF = 32;
+SUP = JN + JRING * JF;     // old-note cuts: 8 x 8
+SUPN = 8; SUPF = 8;
+LINE = SUP + SUPN * SUPF;  // the line's note-ons: 64 x 2
+HELD = LINE + 128;         // 128 note-on times, -1 when up
+HIS = HELD + 128;          // what was played, for the window: 64 x 8
+HISN = 64; HISF = 8;
+DIRECT = HIS + HISN * HISF; // direct MIDI this block: 256 x 4
+MEMEND = DIRECT + 1024;
+memset(0, 0, MEMEND);
+
+// Join fields
+J_TB = 0; J_A = 1; J_B = 2; J_VEL = 3; J_TSRAW = 4; J_D = 5; J_K = 6;
+J_TEND = 7; J_RS = 8; J_LIM = 9; J_PA = 10; J_LEVA = 11; J_PB = 12;
+J_LEVB = 13; J_STATE = 14; J_TSFRESH = 15; J_TAOFF = 16; J_TAON = 17;
+J_HIS = 18; J_REGION = 19; J_SUP = 20; J_TBOFF = 21; J_CANCEL = 22;
+// J_STATE: 0 waiting for A's sound, 1 ready, 2 played, 3 left alone
+
+// History reasons (shown in the window)
+R_FIRST = 0; R_JOINED = 1; R_CHORD = 2; R_LEAP = 3; R_REPEAT = 4;
+R_SHORT = 5; R_REST = 6;
+
+BIG = 2^52;
+LA = floor(0.25 * srate);
+chordwin = 0.035 * srate;
+pdc_delay = LA; pdc_bot_ch = 0; pdc_top_ch = 2; pdc_midi = 0;
+
+FFTN = 2 ^ floor(log(srate * 0.0853) / log(2) + 0.5);
+FFTN = max(1024, min(8192, FFTN));
+HOP = FFTN / 4;
+i = 0;
+loop(FFTN,
+  WIN[i] = 0.5 - 0.5 * cos(2 * $pi * i / FFTN);
+  i += 1;
+);
+
+held_count = 0;
+i = 0; loop(128, HELD[i] = -1; i += 1;);
+line_note = -1; line_on = -BIG; line_off = -BIG;
+nin = 0;
+jw = 0; ja = 0; jb = 0; jp = 0;
+hw = 0; linew = 0;
+tune = 1;
+v_active = 0; v_w = 0; g_cur = 1;
+tap_rd = 0; source = 0; direct_seen = 0; tap_seen = 0;
+n_joined = 0; n_chord = 0; n_leap = 0; n_repeat = 0; n_short = 0;
+
+function midiperiod(n) ( srate / (440 * 2 ^ ((n - 69) / 12)) );
+
+// 4-point Hermite read from a ring.
+function hread(buf, mask, pos) local(i, f, xm1, x0, x1, x2, c1, c2, c3) (
+  i = floor(pos); f = pos - i;
+  xm1 = buf[(i - 1) & mask]; x0 = buf[i & mask];
+  x1 = buf[(i + 1) & mask]; x2 = buf[(i + 2) & mask];
+  c1 = 0.5 * (x1 - xm1);
+  c2 = xm1 - 2.5 * x0 + 2 * x1 - 0.5 * x2;
+  c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1);
+  ((c3 * f + c2) * f + c1) * f + x0;
+);
+
+// Normalised correlation of the mono sum with itself `lag` earlier, over W
+// samples ending at endpos, every `stride`th sample.
+function ncorr(b1, b2, mask, endpos, W, lag, stride) local(n, i, a, c, sxy, sxx, syy) (
+  sxy = 0; sxx = 0; syy = 0;
+  n = endpos - W;
+  loop(floor(W / stride),
+    i = n & mask; a = b1[i] + b2[i];
+    i = (n - lag) & mask; c = b1[i] + b2[i];
+    sxy += a * c; sxx += a * a; syy += c * c;
+    n += stride;
+  );
+  sxx * syy > 0 ? sxy / sqrt(sxx * syy) : 0;
+);
+
+// The period of the sound ending at endpos, looked for within 3% of half p0,
+// p0 and twice p0 (an instrument may sound an octave from the written note).
+// Two cycles repeat as well as one, so the shortest that repeats nearly as
+// well as the best is the one. 0 when nothing repeats clearly enough.
+function findperiod(b1, b2, mask, endpos, p0)
+  local(best, bestr, k, cand, W, lo, hi, lag, r, r1, r3, d, stride, top, kl0, kl1, kl2, kr0, kr1, kr2)
+(
+  kr0 = kr1 = kr2 = -1; kl0 = kl1 = kl2 = 0;
+  W = min(8192, max(floor(p0 * 6), floor(0.02 * srate)));
+  stride = max(1, floor(W / 1024));
+  k = 0;
+  loop(3,
+    cand = p0 * 2 ^ (k - 1);
+    cand >= 8 && cand < 0.05 * srate ? (
+      lo = floor(cand * 0.97); hi = ceil(cand * 1.03);
+      best = 0; bestr = -1;
+      lag = lo;
+      loop(hi - lo + 1,
+        r = ncorr(b1, b2, mask, endpos, W, lag, stride);
+        r > bestr ? ( bestr = r; best = lag; );
+        lag += 1;
+      );
+      k == 0 ? ( kr0 = bestr; kl0 = best; );
+      k == 1 ? ( kr1 = bestr; kl1 = best; );
+      k == 2 ? ( kr2 = bestr; kl2 = best; );
+    );
+    k += 1;
+  );
+  top = max(kr0, max(kr1, kr2));
+  kr0 >= top - 0.04 ? ( best = kl0; bestr = kr0; )
+  : kr1 >= top - 0.04 ? ( best = kl1; bestr = kr1; )
+  : ( best = kl2; bestr = kr2; );
+  bestr > 0.6 ? (
+    cand = best;
+    W = min(8192, max(floor(cand * 3), floor(0.02 * srate)));
+    stride = max(1, floor(W / 1024));
+    r = ncorr(b1, b2, mask, endpos, W, best, stride);
+    r1 = ncorr(b1, b2, mask, endpos, W, best - 1, stride);
+    r3 = ncorr(b1, b2, mask, endpos, W, best + 1, stride);
+    d = r1 - 2 * r + r3;
+    d < 0 ? ( d = 0.5 * (r1 - r3) / d; abs(d) < 1 ? best += d; );
+    best;
+  ) : 0;
+);
+
+function rms(b1, b2, mask, from, n) local(s, i, a, b) (
+  s = 0; i = from;
+  loop(n, a = b1[i & mask]; b = b2[i & mask]; s += a * a + b * b; i += 1;);
+  sqrt(s / max(1, 2 * n));
+);
+
+function hisadd(t, note, reason) local(h) (
+  h = HIS + (hw % HISN) * HISF;
+  h[0] = t; h[1] = BIG; h[2] = note; h[3] = reason;
+  h[4] = 0; h[5] = 0; h[6] = 0;
+  hw += 1;
+  h;
+);
+
+function reasoncount(r) (
+  r == R_JOINED ? n_joined += 1;
+  r == R_CHORD ? n_chord += 1;
+  r == R_LEAP ? n_leap += 1;
+  r == R_REPEAT ? n_repeat += 1;
+  r == R_SHORT ? n_short += 1;
+);
+
+function noteon(n, v, t) local(a, cand, iv, j, d, k, pre, h, reason, chord)
+(
+  a = line_note;
+  cand = 0;
+  // struck with the note before (within 35 ms): a chord, not a line - and
+  // a join already made into that note is not one either
+  chord = a >= 0 && t - line_on < chordwin && HELD[a] >= 0;
+  chord && jw > 0 ? (
+    j = JN + ((jw - 1) % JRING) * JF;
+    j[J_TB] == line_on && j[J_STATE] != 3 ? (
+      j[J_STATE] == 2 ? ( n_joined -= 1; j[J_TBOFF] = j[J_TSRAW]; );
+      j[J_CANCEL] = 1; j[J_STATE] = 3;
+      (j[J_HIS])[3] = R_CHORD;
+      reasoncount(R_CHORD);
+    );
+  );
+  a >= 0 && !chord ? (
+    held_count == 1 && HELD[a] >= 0 && a != n ? cand = 1
+    : (held_count == 0 && t - line_off <= gap ? cand = 2);
+  );
+  iv = n - a;
+  reason = a < 0 ? R_FIRST : R_REST;
+  held_count >= 1 && !cand ? reason = (a == n && held_count == 1 ? R_REPEAT : R_CHORD);
+  cand ? (
+    iv == 0 ? reason = R_REPEAT
+    : abs(iv) > maxleap ? reason = R_LEAP
+    : reason = R_JOINED;
+  );
+  h = hisadd(t, n, reason);
+  reason == R_JOINED ? (
+    style == 1 || (style == 2 && v < 64) ? (
+      d = min(2.5 * trans_t, 0.6 * srate); k = 1;
+    ) : (
+      d = style == 2 ? trans_t * (1.6 - v / 127) : trans_t; k = 0.5;
+    );
+    pre = min(0.7 * d, 0.9 * LA);
+    j = JN + (jw % JRING) * JF;
+    memset(j, 0, JF);
+    j[J_TB] = t; j[J_A] = a; j[J_B] = n; j[J_VEL] = v;
+    j[J_D] = d; j[J_K] = k;
+    j[J_TSRAW] = t - pre; j[J_TSFRESH] = t - pre;
+    j[J_TEND] = t + max(hide, d - pre + 0.005 * srate);
+    j[J_TAON] = line_on;
+    j[J_TAOFF] = HELD[a] >= 0 ? BIG : line_off;
+    j[J_TBOFF] = BIG;
+    j[J_HIS] = h;
+    j[J_STATE] = 0;
+    h[4] = t - pre; h[5] = d; h[6] = k;
+    jw += 1;
+  ) : reasoncount(reason);
+  HELD[n] < 0 ? held_count += 1;
+  HELD[n] = t;
+  line_note = n; line_on = t; line_off = BIG;
+  LINE[(linew % 64) * 2] = t; LINE[(linew % 64) * 2 + 1] = n;
+  linew += 1;
+);
+
+function noteoff(n, t) local(j, i, h) (
+  HELD[n] >= 0 ? (
+    HELD[n] = -1;
+    held_count = max(0, held_count - 1);
+    n == line_note ? line_off = t;
+    // tell the joins: A's end bounds what can be copied, B's ends the copy
+    i = max(0, jw - 4);
+    loop(jw - i,
+      j = JN + (i % JRING) * JF;
+      j[J_A] == n && j[J_TAOFF] >= BIG && j[J_TB] <= t ? j[J_TAOFF] = t;
+      j[J_B] == n && j[J_TBOFF] >= BIG && j[J_TB] <= t ? j[J_TBOFF] = t;
+      i += 1;
+    );
+    i = max(0, hw - 8);
+    loop(hw - i,
+      h = HIS + (i % HISN) * HISF;
+      h[2] == n && h[1] >= BIG && h[0] <= t ? h[1] = t;
+      i += 1;
+    );
+  );
+);
+
+function alloff(t) local(n) (
+  n = 0; loop(128, HELD[n] >= 0 ? noteoff(n, t); n += 1;);
+);
+
+function handle(t, m1, m2, m3) local(st) (
+  st = m1 & 240;
+  st == 144 && m3 > 0 ? noteon(m2, m3, t)
+  : st == 128 || st == 144 ? noteoff(m2, t)
+  : st == 176 && (m2 == 120 || m2 == 123) ? alloff(t);
+);
+
+// The pitch heard at input time q: the line's latest note-on at or before q.
+function noteat(q) local(i, n, best, bt) (
+  best = -1; bt = -BIG;
+  i = max(0, linew - 64);
+  loop(linew - i,
+    n = (i % 64) * 2;
+    LINE[n] <= q && LINE[n] >= bt ? ( bt = LINE[n]; best = LINE[n + 1]; );
+    i += 1;
+  );
+  best;
+);
+
+// A's sound has arrived: measure it and decide whether it can be copied.
+function analyse_a(j) local(lim, rs, pm, pa, s, r) (
+  lim = min(j[J_TB], j[J_TAOFF]) - floor(0.003 * srate);
+  // skip A's own attack: Attack hide's worth, or for a short note its back half
+  rs = j[J_TAON] + max(floor(0.03 * srate), min(hide, 0.5 * (lim - j[J_TAON])));
+  pm = midiperiod(j[J_A]) / tune;
+  pa = findperiod(HL, HR, HMASK, lim, pm);
+  pa > 0 ? (
+    // how far the instrument sits from A = 440, whole octaves aside
+    r = midiperiod(j[J_A]) / pa;
+    while (r > 1.414) ( r *= 0.5; );
+    while (r < 0.707) ( r *= 2; );
+    tune = 0.8 * tune + 0.2 * r;
+  ) : ( pa = pm; );
+  j[J_PA] = pa; j[J_LIM] = lim; j[J_RS] = rs;
+  j[J_REGION] = lim - rs >= max(4 * pa, 0.02 * srate);
+  j[J_LEVA] = rms(HL, HR, HMASK, lim - floor(min(0.03 * srate, max(pa, lim - rs))), floor(min(0.03 * srate, max(pa, lim - rs))));
+  j[J_TSFRESH] = max(j[J_TSRAW], rs + 2 * pa);
+  j[J_TSFRESH] > j[J_TB] - 0.005 * srate ? j[J_REGION] = 0;
+  // the old-note cut for A, from B's start
+  s = SUP + (supw % SUPN) * SUPF;
+  s[0] = srate / pa; s[1] = j[J_TB]; s[2] = j; s[3] = 0;
+  j[J_SUP] = s;
+  supw += 1;
+  j[J_STATE] = j[J_CANCEL] ? 3 : 1;
+);
+
+// B's sustain has arrived (after the old-note cut): measure its pitch and
+// loudness, unless the next note came before it settled.
+function analyse_b(j) local(nx, from, w, pb, pm) (
+  w = floor(max(0.03 * srate, min(0.08 * srate, 3 * midiperiod(j[J_B]))));
+  from = j[J_TB] + hide;
+  nx = JN + ((jb + 1) % JRING) * JF;
+  jb + 1 < jw && nx[J_TB] < from + w ? (
+    j[J_PB] = 0; j[J_LEVB] = 0;
+  ) : (
+    pm = midiperiod(j[J_B]) / tune;
+    pb = findperiod(PL, PR, PMASK, from + w, pm);
+    j[J_PB] = pb;
+    j[J_LEVB] = rms(PL, PR, PMASK, from, w);
+  );
+);
+
+function bdue(j) ( j[J_TB] + hide + floor(max(0.03 * srate, min(0.08 * srate, 3 * midiperiod(j[J_B])))) + FFTN );
+
+// One STFT frame of the dry path, input samples q0 .. q0 + FFTN - 1.
+function doframe(q0) local(qc, any, s, i, k, idx, w, f0, fb, binhz, nb, h, f, m,
+                           near, lo, hi, b, depth, env, prot, pf, tend, g, sc)
+(
+  qc = q0 + FFTN / 2;
+  binhz = srate / FFTN;
+  nb = FFTN / 2;
+  any = 0;
+  i = 0;
+  loop(SUPN,
+    s = SUP + i * SUPF;
+    s[0] > 0 ? (
+      tend = max(s[1], (s[2])[J_TAOFF] < BIG ? (s[2])[J_TAOFF] : s[1]) + srate;
+      (s[2])[J_TAOFF] >= BIG ? tend = BIG;
+      (s[2])[J_STATE] == 3 ? s[0] = 0;
+      qc > tend + 0.4 * srate ? s[0] = 0;
+      s[0] > 0 && qc >= s[1] && cut > 0 ? any = 1;
+    );
+    i += 1;
+  );
+  // the newly touched hop of the output ring starts at zero
+  i = FFTN - HOP;
+  loop(HOP, idx = (q0 + i) & PMASK; PL[idx] = 0; PR[idx] = 0; i += 1;);
+  sc = 1 / 1.5;
+  any ? (
+    i = 0;
+    loop(FFTN,
+      idx = (q0 + i) & HMASK; w = WIN[i];
+      FFTB[2 * i] = HL[idx] * w; FFTB[2 * i + 1] = HR[idx] * w;
+      i += 1;
+    );
+    fft(FFTB, FFTN); fft_permute(FFTB, FFTN);
+    i = 0; loop(nb + 1, GAIN[i] = 1; i += 1;);
+    prot = noteat(qc);
+    pf = prot >= 0 ? 440 * 2 ^ ((prot - 69) / 12) * tune : 0;
+    i = 0;
+    loop(SUPN,
+      s = SUP + i * SUPF;
+      s[0] > 0 && qc >= s[1] ? (
+        f0 = s[0];
+        tend = (s[2])[J_TAOFF] < BIG ? max(s[1], (s[2])[J_TAOFF]) + srate : BIG;
+        env = min(1, (qc - s[1]) / max(1, 0.5 * hide));
+        qc > tend ? env *= max(0, 1 - (qc - tend) / (0.4 * srate));
+        depth = cut * env;
+        h = 1;
+        while (h * f0 < min(0.45 * srate, 16000) && depth > 0) (
+          f = h * f0;
+          near = 0;
+          pf > 0 ? (
+            m = floor(f / pf + 0.5);
+            m >= 1 && abs(f - m * pf) < max(binhz, 0.012 * f) + 1.5 * binhz ? near = 1;
+          );
+          !near ? (
+            lo = max(1, floor((f - max(binhz, 0.012 * f)) / binhz));
+            hi = min(nb, ceil((f + max(binhz, 0.012 * f)) / binhz));
+            b = lo;
+            loop(hi - lo + 1, GAIN[b] *= (1 - depth); b += 1;);
+          );
+          h += 1;
+        );
+      );
+      i += 1;
+    );
+    k = 0;
+    loop(FFTN,
+      g = GAIN[k <= nb ? k : FFTN - k];
+      FFTB[2 * k] *= g; FFTB[2 * k + 1] *= g;
+      k += 1;
+    );
+    fft_ipermute(FFTB, FFTN); ifft(FFTB, FFTN);
+    sc /= FFTN;
+    i = 0;
+    loop(FFTN,
+      idx = (q0 + i) & PMASK; w = WIN[i] * sc;
+      PL[idx] += FFTB[2 * i] * w; PR[idx] += FFTB[2 * i + 1] * w;
+      i += 1;
+    );
+  ) : (
+    i = 0;
+    loop(FFTN,
+      w = WIN[i]; w *= w * sc;
+      idx = (q0 + i) & PMASK; k = (q0 + i) & HMASK;
+      PL[idx] += HL[k] * w; PR[idx] += HR[k] * w;
+      i += 1;
+    );
+  );
+);
+
+// ---- the copy of A that sings the join (the voice) ----
+
+function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, pout, steps) (
+  pout = v_pa / 2 ^ (v_sem / 12);
+  hg = v_pa;                      // two of A's cycles, whatever the new spacing
+  lo = v_rs + hg; hi = v_lim - hg;
+  // where in A to take this cycle from: in step with the music while A
+  // lasts, then back and forth over its last 80 ms
+  v_epoch <= hi && !v_frozen ? tgt = v_epoch : (
+    !v_frozen ? ( v_frozen = 1; v_ping = hi; v_dir = -1; );
+    v_ping += v_dir * pout;
+    v_ping < max(lo, hi - 0.08 * srate) ? ( v_ping = max(lo, hi - 0.08 * srate); v_dir = 1; );
+    v_ping > hi ? ( v_ping = hi; v_dir = -1; );
+    tgt = v_ping;
+  );
+  // whole cycles only, so every copy lines up with the last
+  e = v_src + v_pa * floor((tgt - v_src) / v_pa + 0.5);
+  steps = 0;
+  while (e > hi && steps < 64) ( e -= v_pa; steps += 1; );
+  while (e < lo && steps < 128) ( e += v_pa; steps += 1; );
+  v_src = e;
+  i = 0;
+  while (i < GRN && (GR + i * GRF)[0] > 0) ( i += 1; );
+  i < GRN ? (
+    g = GR + i * GRF;
+    g[0] = 1;                       // in use
+    g[1] = e - hg;                  // first source sample
+    g[2] = p - (v_epoch - hg);      // how far in we already are
+    g[3] = hg;
+  );
+  v_epoch += pout;
+);
+
+function voice_start(j, p, fresh) local(i) (
+  fresh ? (
+    i = 0; loop(GRN, (GR + i * GRF)[0] = 0; i += 1;);
+    v_pa = j[J_PA]; v_rs = j[J_RS]; v_lim = j[J_LIM];
+    v_srcnote = j[J_A]; v_leva = max(j[J_LEVA], 0.000001);
+    v_sem = 0; v_src = p; v_epoch = p; v_frozen = 0; g_cur = 1;
+    grain_spawn(p);
+  );
+  v_active = 1;
+  v_j = j;
+  v_semfrom = v_sem;
+  v_gfrom = g_cur;
+  v_ts = p;
+  j[J_STATE] = 2;
+  (j[J_HIS])[3] = R_JOINED;
+  (j[J_HIS])[4] = p;
+  reasoncount(R_JOINED);
+);
+
+// ---- the window's helpers (used by @gfx only) ----
+// @gfx runs on REAPER's window thread while the audio runs on its own, so
+// everything the window touches is named u_ and nothing else uses those.
+gfx_clear = 35 + 39 * 256 + 46 * 65536;   // the ground, #23272E
+C_GROUND = $x23272E; C_ROLL = $x111419; C_TEXT = $xDDE1E7; C_DIM = $xB0B6C0;
+C_WARN = $xFF9E96; C_CONTROL = $xA9AFBA; C_CONTROL_HOVER = $xC0C6CF;
+C_INK = $x14171C; C_ACCENT = $xFFF200; C_RULE = $x3A404A; C_FOCUS = $xF2F4F7;
+
+function u_rgb(c) ( gfx_set((c >> 16 & 255) / 255, (c >> 8 & 255) / 255, (c & 255) / 255, 1); );
+function u_px(v) ( floor(v * u_sc + 0.5) );
+function u_text(s, col) ( u_rgb(col); gfx_drawstr(s); );
+
+// Draw s from x, y in col, breaking at spaces so no line is wider than
+// wmax. Returns the y under the last line. With u_dry set it only measures.
+function u_wrap(s, col, x, y, wmax) local(i, n, cw, lw, lhh) (
+  #u_line = ""; #u_word = "";
+  n = strlen(s); i = 0;
+  while (i <= n) (
+    cw = i < n ? str_getchar(s, i) : 32;
+    cw == 32 ? (
+      strlen(#u_word) ? (
+        sprintf(#u_try, "%s%s%s", #u_line, strlen(#u_line) ? " " : "", #u_word);
+        gfx_measurestr(#u_try, lw, lhh);
+        lw > wmax && strlen(#u_line) ? (
+          !u_dry ? ( gfx_x = x; gfx_y = y; u_text(#u_line, col); );
+          y += u_lh;
+          strcpy(#u_line, #u_word);
+        ) : strcpy(#u_line, #u_try);
+      );
+      #u_word = "";
+    ) : (
+      sprintf(#u_one, "%c", cw);
+      strcat(#u_word, #u_one);
+    );
+    i += 1;
+  );
+  strlen(#u_line) ? ( !u_dry ? ( gfx_x = x; gfx_y = y; u_text(#u_line, col); ); y += u_lh; );
+  y;
+);
+
+function u_ny(n) ( u_ry + u_rh - (n - u_lo + 0.5) * u_rh / (u_hi - u_lo + 1) );
+function u_tx(t) ( u_rx + (t - u_t0) / u_span * u_rw );
+function u_size(v) ( slider8 = max(100, min(200, v)); sliderchange(slider8); );
+
+@slider
+trans_t = slider1 / 1000 * srate;
+style = slider2;
+hide = slider3 / 1000 * srate;
+diplin = 1 - 10 ^ (-slider4 / 20);
+cut = slider5 > 0 ? 1 - 10 ^ (-slider5 / 20) : 0;
+maxleap = slider6;
+gap = slider7 / 1000 * srate;
+
+@block
+// Notes: from Legato Creator MIDI on this track if it is there, else from
+// whatever MIDI reaches here. Everything is passed on unchanged.
+ndirect = 0;
+while (midirecv(ofs, m1, m2, m3)) (
+  midisend(ofs, m1, m2, m3);
+  ndirect < 256 ? (
+    DIRECT[ndirect * 4] = ofs; DIRECT[ndirect * 4 + 1] = m1;
+    DIRECT[ndirect * 4 + 2] = m2; DIRECT[ndirect * 4 + 3] = m3;
+    ndirect += 1;
+  );
+);
+track = get_host_placement(chainpos, tflags);
+gbase = 4096 + (((track + 2) * 4 + (tflags & 3)) % 2040) * 512;
+serial = gmem[gbase];
+// Legato Creator MIDI counts blocks in [0]; this counts back in [2]. They
+// differ only if Legato Creator MIDI ran since the last block here.
+tap = serial != gmem[gbase + 2];
+gmem[gbase + 2] = serial;
+tap ? (
+  tap_seen = 1; source = 1;
+  wcount = gmem[gbase + 1];
+  // start where this block's events begin (or where we left off)
+  tap_rd < wcount - 64 ? tap_rd = wcount - 64;
+  while (tap_rd < wcount) (
+    e = gbase + 16 + (tap_rd % 64) * 5;
+    gmem[e] >= serial - 1 ? (
+      handle(nin + (gmem[e] == serial ? gmem[e + 1] : 0), gmem[e + 2], gmem[e + 3], gmem[e + 4]);
+    );
+    tap_rd += 1;
+  );
+) : (
+  tap_rd = gmem[gbase + 1];
+  i = 0;
+  loop(ndirect,
+    handle(nin + DIRECT[i * 4], DIRECT[i * 4 + 1], DIRECT[i * 4 + 2], DIRECT[i * 4 + 3]);
+    (DIRECT[i * 4 + 1] & 240) == 144 ? direct_seen = 1;
+    i += 1;
+  );
+  source = direct_seen ? 2 : 0;
+);
+
+@sample
+// ---- in ----
+idx = nin & HMASK;
+HL[idx] = spl0; HR[idx] = spl1;
+(nin + 1) % HOP == 0 ? doframe(nin + 1 - FFTN);
+
+// ---- measure what has arrived ----
+while (ja < jw && nin >= (JN + (ja % JRING) * JF)[J_TB]) (
+  analyse_a(JN + (ja % JRING) * JF);
+  ja += 1;
+);
+while (jb < ja && nin >= bdue(JN + (jb % JRING) * JF)) (
+  analyse_b(JN + (jb % JRING) * JF);
+  jb += 1;
+);
+
+// ---- out: what was played LA samples ago ----
+p = nin - LA;
+didx = p & PMASK;
+dryl = PL[didx]; dryr = PR[didx];
+
+// start the next join when its time comes
+while (jp < ja && (j = JN + (jp % JRING) * JF;
+       j[J_STATE] != 1 || p >= (v_active ? j[J_TSRAW] : j[J_TSFRESH]))) (
+  j[J_STATE] == 1 ? (
+    v_active ? voice_start(j, p, 0)
+    : j[J_REGION] ? voice_start(j, p, 1)
+    : (
+      j[J_STATE] = 3;
+      (j[J_HIS])[3] = R_SHORT;
+      reasoncount(R_SHORT);
+    );
+  );
+  jp += 1;
+);
+
+v_active || v_w > 0 ? (
+  j = v_j;
+  // the pitch and loudness the join is heading for
+  v_semto = j[J_PB] > 0 ? 12 * log(v_pa / j[J_PB]) / log(2) : j[J_B] - v_srcnote;
+  v_gto = j[J_LEVB] > 0 ? max(0.25, min(4, j[J_LEVB] / v_leva)) : (v_gfrom);
+  x = max(0, min(1, (p - j[J_TSRAW]) / j[J_D]));
+  y = max(0, min(1, (x - 0.5) / j[J_K] + 0.5));
+  c = 0.5 - 0.5 * cos($pi * y);
+  v_sem = v_semfrom + (v_semto - v_semfrom) * c;
+  gt = (v_gfrom + (v_gto - v_gfrom) * c) * (1 - diplin * sin($pi * x));
+  g_cur += (gt - g_cur) * 0.002 * 48000 / srate;
+  vend = min(j[J_TEND], j[J_TBOFF]);
+  v_active && p >= vend ? v_active = 0;
+  v_active ? v_w = min(1, v_w + 1 / (0.008 * srate))
+           : v_w = max(0, v_w - 1 / (0.03 * srate));
+  v_w > 0 ? (
+    while (p >= v_epoch - v_pa) ( grain_spawn(p); );
+    vl = 0; vr = 0; ws = 0;
+    i = 0;
+    loop(GRN,
+      g = GR + i * GRF;
+      g[0] > 0 ? (
+        w = 0.5 - 0.5 * cos($pi * g[2] / g[3]);
+        pos = g[1] + g[2];
+        vl += w * hread(HL, HMASK, pos);
+        vr += w * hread(HR, HMASK, pos);
+        ws += w;
+        g[2] += 1;
+        g[2] >= 2 * g[3] ? g[0] = 0;
+      );
+      i += 1;
+    );
+    // cycles laid closer overlap more: keep the loudness of A
+    ws = g_cur * 2 ^ (-v_sem / 12);
+    vl *= ws; vr *= ws;
+    v_active ? (
+      a = v_w; b = 1 - v_w;                       // in: A and its copy agree
+    ) : (
+      a = sin(0.5 * $pi * v_w); b = cos(0.5 * $pi * v_w);  // out: B is new
+    );
+    spl0 = dryl * b + vl * a;
+    spl1 = dryr * b + vr * a;
+  ) : (
+    i = 0; loop(GRN, (GR + i * GRF)[0] = 0; i += 1;);
+    spl0 = dryl; spl1 = dryr;
+  );
+) : (
+  spl0 = dryl; spl1 = dryr;
+);
+p < 0 ? ( spl0 = 0; spl1 = 0; );
+outpos = p;
+nin += 1;
+
+
+@gfx 640 300
+// The house scheme (docs/COLOUR.md) and Apple's HIG Foundations as Good Idea
+// applies them (docs/apple-hig-review.md): 13-point text grown by Text Size,
+// every word 7:1 on its ground, controls 28 points tall and 12 apart, the
+// message at the top, nothing carried by colour alone, nothing off the edge.
+u_ret = gfx_ext_retina > 0 ? gfx_ext_retina : 1;
+
+// Keys: Cmd (Ctrl on Windows) with = or + larger, - smaller, 0 back to
+// 100%. Tab puts the ring on Text Size…, Return or Space opens it, Esc
+// lets go.
+u_k = gfx_getchar();
+while (u_k > 0) (
+  (mouse_cap & 4) && (u_k == 61 || u_k == 43) ? u_size(slider8 + 25);
+  (mouse_cap & 4) && u_k == 45 ? u_size(slider8 - 25);
+  (mouse_cap & 4) && u_k == 48 ? u_size(100);
+  u_k == 9 ? u_focus = !u_focus;
+  u_k == 27 ? u_focus = 0;
+  u_focus && (u_k == 13 || u_k == 32) ? u_open = 1;
+  u_k = gfx_getchar();
+);
+u_sc = u_ret * slider8 / 100;
+gfx_setfont(1, "Arial", u_px(13));
+u_lh = u_px(13) + u_px(6);
+u_pad = u_px(12);
+
+// ---- top row: the message, and Text Size… at the right ----
+#u_btn = "Text Size…";
+gfx_measurestr(#u_btn, u_bw, u_bh);
+u_bw += u_px(24); u_bh = u_px(28);
+u_bx = gfx_w - u_pad - u_bw; u_by = u_pad;
+u_hover = mouse_x >= u_bx && mouse_x < u_bx + u_bw && mouse_y >= u_by && mouse_y < u_by + u_bh;
+(mouse_cap & 1) && !(u_lastcap & 1) && u_hover ? u_open = 1;
+u_lastcap = mouse_cap;
+u_rgb(u_hover ? C_CONTROL_HOVER : C_CONTROL);
+gfx_rect(u_bx, u_by, u_bw, u_bh);
+gfx_x = u_bx + u_px(12); gfx_y = u_by + (u_bh - u_px(13)) / 2;
+u_text(#u_btn, C_INK);
+u_focus ? ( u_rgb(C_FOCUS); gfx_rect(u_bx - u_px(2), u_by - u_px(2), u_bw + u_px(4), u_bh + u_px(4), 0); );
+u_open ? (
+  u_open = 0;
+  sprintf(#u_menu, "%s100%%|%s125%%|%s150%%|%s200%%",
+          slider8 == 100 ? "!" : "", slider8 == 125 ? "!" : "",
+          slider8 == 150 ? "!" : "", slider8 == 200 ? "!" : "");
+  gfx_x = u_bx; gfx_y = u_by + u_bh;
+  u_choice = gfx_showmenu(#u_menu);
+  u_choice > 0 ? u_size(75 + 25 * u_choice + (u_choice == 4 ? 25 : 0));
+);
+
+// The message: what is happening, then what to do.
+source == 1 ? (
+  #u_msg = "Reading notes from Legato Creator MIDI on this track."; u_mcol = C_TEXT;
+) : source == 2 ? (
+  #u_msg = "Reading the MIDI that passes through your instrument."; u_mcol = C_TEXT;
+) : (
+  #u_msg = "No notes are arriving. Put Legato Creator MIDI before your instrument on this track.";
+  u_mcol = C_WARN;
+);
+// Beside the button while that leaves it room; under it when it would not.
+u_mw = u_bx - 2 * u_pad;
+u_mw >= 0.6 * (gfx_w - 2 * u_pad) ? (
+  u_y = u_wrap(#u_msg, u_mcol, u_pad, u_pad + (u_bh - u_px(13)) / 2, u_mw);
+  u_y = max(u_y, u_by + u_bh + u_px(4));
+) : (
+  u_y = u_wrap(#u_msg, u_mcol, u_pad, u_by + u_bh + u_px(12), gfx_w - 2 * u_pad);
+);
+
+// What was done since playback started.
+u_left = n_chord + n_leap + n_repeat + n_short;
+sprintf(#u_done, "Joined %d %s.", n_joined, n_joined == 1 ? "note" : "notes");
+u_left > 0 ? (
+  sprintf(#u_more, " Left %d alone:", u_left); strcat(#u_done, #u_more);
+  u_sep = 0;
+  n_chord ? ( sprintf(#u_more, " %d in chords", n_chord); strcat(#u_done, #u_more); u_sep = 1; );
+  n_leap ? ( sprintf(#u_more, "%s %d a leap over %d semitones", u_sep ? "," : "", n_leap, maxleap); strcat(#u_done, #u_more); u_sep = 1; );
+  n_repeat ? ( sprintf(#u_more, "%s %d repeated", u_sep ? "," : "", n_repeat); strcat(#u_done, #u_more); u_sep = 1; );
+  n_short ? ( sprintf(#u_more, "%s %d after a note too short to copy", u_sep ? "," : "", n_short); strcat(#u_done, #u_more); );
+  strcat(#u_done, ".");
+);
+// In a window too short for the details, the totals alone.
+u_dry = 1;
+u_yfull = u_wrap(#u_done, C_TEXT, u_pad, u_y + u_px(6), gfx_w - 2 * u_pad);
+u_dry = 0;
+u_yfull > gfx_h - u_pad && u_left > 0 ? sprintf(#u_done, "Joined %d. Left %d alone.", n_joined, u_left);
+u_y = u_wrap(#u_done, C_TEXT, u_pad, u_y + u_px(6), gfx_w - 2 * u_pad);
+
+// What follows gives way when the window is short: first the picture and
+// the line that explains it, then the note about the delay.
+#u_legend = "Grey bars are the notes. Yellow lines are the joins, where one note slides into the next.";
+#u_delay = "Adds 250 ms of delay, which REAPER makes up for on playback.";
+u_dry = 1;
+u_hdelay = u_wrap(#u_delay, C_DIM, u_pad, 0, gfx_w - 2 * u_pad);
+u_hlegend = u_wrap(#u_legend, C_DIM, u_pad, 0, gfx_w - 2 * u_pad);
+u_dry = 0;
+u_room = gfx_h - u_pad - u_y;
+u_room >= u_hlegend + u_hdelay + u_px(12) + u_px(60) ? (
+  u_y = u_wrap(#u_legend, C_DIM, u_pad, u_y, gfx_w - 2 * u_pad);
+  u_y = u_wrap(#u_delay, C_DIM, u_pad, u_y, gfx_w - 2 * u_pad);
+  u_picture = 1;
+) : (
+  u_room >= u_hdelay ? u_y = u_wrap(#u_delay, C_DIM, u_pad, u_y, gfx_w - 2 * u_pad);
+  u_picture = 0;
+);
+
+// ---- the picture: the last six seconds you heard ----
+u_ry = u_y + u_px(12); u_rh = gfx_h - u_ry - u_pad; u_rx = u_pad; u_rw = gfx_w - 2 * u_pad;
+u_picture ? (
+  u_rgb(C_ROLL); gfx_rect(u_rx, u_ry, u_rw, u_rh);
+  u_span = 6 * srate; u_t1 = outpos; u_t0 = u_t1 - u_span;
+  u_lo = 127; u_hi = 0; u_i = max(0, hw - HISN);
+  loop(hw - u_i,
+    u_h = HIS + (u_i % HISN) * HISF;
+    u_h[1] >= u_t0 && u_h[0] <= u_t1 ? ( u_lo = min(u_lo, u_h[2]); u_hi = max(u_hi, u_h[2]); );
+    u_i += 1;
+  );
+  u_hi < u_lo ? ( u_lo = 60; u_hi = 72; );
+  u_lo -= 2; u_hi += 2;
+  u_nh = min(u_px(10), u_rh / (u_hi - u_lo + 1));
+  u_i = max(0, hw - HISN);
+  loop(hw - u_i,
+    u_h = HIS + (u_i % HISN) * HISF;
+    u_a0 = max(u_h[0], u_t0); u_a1 = min(u_h[1] >= BIG ? u_t1 : u_h[1], u_t1);
+    u_a1 > u_t0 && u_a0 < u_t1 && u_a1 > u_a0 ? (
+      u_rgb(C_CONTROL);
+      gfx_rect(u_tx(u_a0), u_ny(u_h[2]) - u_nh / 2, max(1, u_tx(u_a1) - u_tx(u_a0)), u_nh);
+    );
+    u_i += 1;
+  );
+  // the joins: the pitch curve the copy sang, three lines thick
+  u_i = max(1, hw - HISN + 1);
+  loop(max(0, hw - u_i),
+    u_h = HIS + (u_i % HISN) * HISF;
+    u_prev = HIS + ((u_i - 1) % HISN) * HISF;
+    u_h[3] == R_JOINED && u_h[5] > 0 && u_h[4] + u_h[5] > u_t0 && u_h[4] < u_t1 ? (
+      u_rgb(C_ACCENT);
+      u_o = -1;
+      loop(3,
+        u_s = 0;
+        gfx_x = u_tx(max(u_t0, u_h[4])); gfx_y = u_ny(u_prev[2]) + u_o;
+        loop(17,
+          u_xx = u_s / 16;
+          u_yy = max(0, min(1, (u_xx - 0.5) / u_h[6] + 0.5));
+          u_cc = 0.5 - 0.5 * cos($pi * u_yy);
+          u_tt = u_h[4] + u_xx * u_h[5];
+          u_tt >= u_t0 && u_tt <= u_t1 ? gfx_lineto(u_tx(u_tt), u_ny(u_prev[2] + (u_h[2] - u_prev[2]) * u_cc) + u_o, 1);
+          u_s += 1;
+        );
+        u_o += 1;
+      );
+    );
+    u_i += 1;
+  );
+  u_rgb(C_RULE); gfx_rect(u_rx, u_ry, u_rw, u_rh, 0);
+);

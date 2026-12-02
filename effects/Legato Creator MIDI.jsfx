@@ -1,0 +1,66 @@
+desc:Legato Creator MIDI
+//tags: MIDI legato orchestral
+//author: Kallum Shah
+//
+// Put this BEFORE your instrument, and Legato Creator AFTER it, on the same
+// track. This one passes everything through untouched and tells Legato
+// Creator which notes start and stop, to the sample - most instruments do
+// not pass their MIDI on, so Legato Creator could not see the notes
+// otherwise. The two find each other by track; nothing to set.
+//
+// The notes go through REAPER's shared memory (gmem, "LegatoCreator"): one
+// slot of 512 numbers per track. Slot layout - keep it the same in both files:
+//   [0] block count (goes up every block: Legato Creator knows this is here)
+//   [1] events written, ever       [2] (spare)       [3] samples this block
+//   [16 + 5 * (n % 64)] event n: block count, offset, status, data 1, data 2
+
+options:gmem=LegatoCreator
+in_pin:left
+in_pin:right
+out_pin:left
+out_pin:right
+
+@init
+gfx_ext_retina = 1;
+SLOT = 512;
+RING = 64;
+
+function slotbase() local(track, pos, flags) (
+  track = get_host_placement(pos, flags);
+  // -2 hardware outputs, -1 master, then tracks; take FX and record input
+  // apart from the track's own chain. Wraps after about 500 tracks.
+  4096 + (((track + 2) * 4 + (flags & 3)) % 2040) * SLOT;
+);
+
+@block
+base = slotbase();
+serial = gmem[base] + 1;
+gmem[base] = serial;
+gmem[base + 3] = samplesblock;
+while (midirecv(ofs, m1, m2, m3)) (
+  midisend(ofs, m1, m2, m3);
+  st = m1 & 240;
+  (st == 144 || st == 128 || (st == 176 && (m2 == 120 || m2 == 123))) ? (
+    w = gmem[base + 1];
+    e = base + 16 + (w % RING) * 5;
+    gmem[e] = serial;
+    gmem[e + 1] = ofs;
+    gmem[e + 2] = m1;
+    gmem[e + 3] = m2;
+    gmem[e + 4] = m3;
+    gmem[base + 1] = w + 1;
+    sent += 1;
+  );
+);
+
+@gfx 420 64
+// The house scheme (docs/COLOUR.md): dark cool-grey ground, body text 7:1.
+gfx_clear = 35 + 39 * 256 + 46 * 65536;
+scale = gfx_ext_retina > 0 ? gfx_ext_retina : 1;
+gfx_setfont(1, "Arial", 13 * scale);
+gfx_set(221/255, 225/255, 231/255);
+gfx_x = 12 * scale; gfx_y = 12 * scale;
+gfx_drawstr("Sending notes to Legato Creator on this track.");
+gfx_set(176/255, 182/255, 192/255);
+gfx_x = 12 * scale; gfx_y = 12 * scale + 22 * scale;
+gfx_drawstr("Put Legato Creator after the instrument.");
