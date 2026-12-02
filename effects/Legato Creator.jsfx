@@ -1,6 +1,7 @@
 desc:Legato Creator
 //tags: legato orchestral transitions sample library
 //author: Kallum Shah
+//version: 1.0
 //
 // Joins the notes of a line the way a legato patch does, for an instrument
 // that has no legato of its own - using the instrument's own sound.
@@ -107,7 +108,7 @@ jw = 0; ja = 0; jb = 0; jp = 0;
 hw = 0; linew = 0;
 tune = 1;
 v_active = 0; v_w = 0; g_cur = 1;
-tap_rd = 0; source = 0; direct_seen = 0; tap_seen = 0;
+tap_rd = 0; source = 0; direct_seen = 0;
 n_joined = 0; n_chord = 0; n_leap = 0; n_repeat = 0; n_short = 0;
 
 function midiperiod(n) ( srate / (440 * 2 ^ ((n - 69) / 12)) );
@@ -564,7 +565,7 @@ serial = gmem[gbase];
 tap = serial != gmem[gbase + 2];
 gmem[gbase + 2] = serial;
 tap ? (
-  tap_seen = 1; source = 1;
+  source = 1;
   wcount = gmem[gbase + 1];
   // start where this block's events begin (or where we left off)
   tap_rd < wcount - 64 ? tap_rd = wcount - 64;

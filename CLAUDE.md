@@ -183,12 +183,14 @@ note's spill as the old note's ring. Measure harmonics that sit apart.
 new)"`: copies `effects/`, applies the replace, runs one suite against the
 copy, prints BIT / MISSED / DID NOT APPLY). Batch them from a worktree of
 the commit (`git worktree add <scratch>/w HEAD`, build its host, run the
-batch) so the working tree stays free. 2026-12-02: 44 sabotages; the two
-MISSED were real gaps - nothing checked the period read for an instrument
-sounding an octave up (it still arrived in tune, so the test passed), and
-the "lifted early" check looked too late to see the copy run on. Both have
-tests now. A sabotage must change behaviour, and a test must look where
-the case lives.
+batch) so the working tree stays free. 2026-12-02: 44 sabotages, 40 bit
+at once; the four MISSED were real gaps - nothing checked the period read
+for an instrument sounding an octave up (it still arrived in tune, so the
+test passed); the "lifted early" check looked too late to see the copy run
+on; no window size squeezed the message beside the button, and none was
+small enough, with counts long enough, to need the short counts. All four
+have tests now, each proved to bite. A sabotage must change behaviour, and
+a test must look where the case lives.
 
 **The container.** No numpy at first; `apt-get source jsusfx` (with a
 `deb-src` line) is where `tools/host/WDL` came from. Scratch scripts go in

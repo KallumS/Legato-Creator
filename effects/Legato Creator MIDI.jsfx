@@ -1,6 +1,7 @@
 desc:Legato Creator MIDI
 //tags: MIDI legato orchestral
 //author: Kallum Shah
+//version: 1.0
 //
 // Put this BEFORE your instrument, and Legato Creator AFTER it, on the same
 // track. This one passes everything through untouched and tells Legato

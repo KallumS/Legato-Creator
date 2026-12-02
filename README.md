@@ -168,6 +168,6 @@ real plug-ins, and measures what comes out: the pitch path of each join,
 the attack, the loudness, the old note's harmonics, every slider doing what
 it says, which notes are joined and which aren't, MIDI passing through
 untouched, and the window - every word 7:1 on what's under it, nothing off
-the edge from 100% to 200%, the keys and the Text Size menu. 170 checks in
+the edge from 100% to 200%, the keys and the Text Size menu. 193 checks in
 all. Every test was proved by breaking the code on purpose and watching it
 fail (`tools/bite.sh`).
