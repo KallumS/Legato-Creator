@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ReaPack index for Legato Creator.
+
+  Add this repository in REAPER with Extensions > ReaPack > Import repositories,
+  pasting the raw URL of this file on the default branch:
+
+    https://raw.githubusercontent.com/KallumS/Legato-Creator/main/index.xml
+
+  That URL only resolves once this file is on the default branch.
+
+  Each <source> is pinned to a commit rather than a branch, so an installed
+  version is the exact set of files that was tested and cannot change
+  underneath anyone. Publishing a new version means adding a <version> block
+  with a fresh commit hash - never editing an existing one.
+
+  The two JSFX are one package: Legato Creator needs Legato Creator MIDI
+  before the instrument to see the notes.
+
+  ReaPack keys an installed package by its NAME, so renaming the files is
+  not an upgrade. Rename sparingly.
+-->
+<index version="1" name="Legato Creator">
+  <category name="Effects">
+
+    <reapack name="Legato Creator.jsfx" type="effect" desc="Legato Creator">
+      <version name="1.0" author="kallums" time="2026-12-02T12:00:00Z">
+        <changelog><![CDATA[First release. Legato for sample libraries that don't have it, made from the library's own sound. Put Legato Creator MIDI before your instrument and Legato Creator after it. Wherever your MIDI makes a line - one note held into the next, or the next coming within Gap allowed - the old note glides into the new one (its own cycles, moved in pitch, so the tone stays the instrument's), the new pitch arriving right on its note-on; the new note's attack is hidden for Attack hide and then its own sustain takes over at its own loudness; the old note's ringing under it is cut at its own harmonics. Chords, notes struck together, repeated notes, leaps wider than Largest leap and notes after a rest are left exactly as played. Styles: Legato, Slide (portamento), By Velocity (soft notes slide). Looks 250 ms ahead and tells REAPER, so it is in time on playback; you hear the delay playing live through it. The window says where the notes come from, what was joined and what was left alone, and shows the last six seconds. Needs REAPER 6.74 or later. Not yet heard in REAPER: tested against a stand-in library in a host built on REAPER's own JSFX engine.]]></changelog>
+        <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/2ba8c4170f7524bcb2c617d3e439f8314e861156/effects/Legato%20Creator.jsfx</source>
+        <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/2ba8c4170f7524bcb2c617d3e439f8314e861156/effects/Legato%20Creator%20MIDI.jsfx</source>
+      </version>
+    </reapack>
+
+  </category>
+</index>
