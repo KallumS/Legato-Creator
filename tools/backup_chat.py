@@ -12,9 +12,12 @@ from xml.sax.saxutils import escape
 
 src, out = sys.argv[1], sys.argv[2]
 turns = []
+stamps = []
 for line in open(src):
     e = json.loads(line)
     t = e.get("type")
+    if e.get("timestamp"):
+        stamps.append(e["timestamp"][:10])
     if t not in ("user", "assistant") or e.get("isMeta"):
         continue
     c = e["message"]["content"]
@@ -29,7 +32,19 @@ def para(style, s):
     return '<text:p text:style-name="%s">%s</text:p>' % (style, escape(s).replace("\t", "<text:tab/>"))
 
 import datetime
-body = [para("Title", "Legato Creator - chat backup, %s" % datetime.date.today().strftime("%-d %B %Y"))]
+
+def day(iso):
+    return datetime.date.fromisoformat(iso)
+
+# The dates the conversation ran over, from the transcript itself.
+first, last = (day(min(stamps)), day(max(stamps))) if stamps else (datetime.date.today(),) * 2
+if first == last:
+    when = first.strftime("%-d %B %Y")
+elif (first.year, first.month) == (last.year, last.month):
+    when = "%d–%s" % (first.day, last.strftime("%-d %B %Y"))
+else:
+    when = "%s – %s" % (first.strftime("%-d %B %Y"), last.strftime("%-d %B %Y"))
+body = [para("Title", "Legato Creator - chat backup, %s" % when)]
 prev = None
 for who, s in turns:
     if who != prev:
