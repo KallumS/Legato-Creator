@@ -24,7 +24,9 @@ for line in open(src):
     texts = [c] if isinstance(c, str) else [b["text"] for b in c if b.get("type") == "text"]
     for s in texts:
         s = s.strip()
-        if not s or s.startswith("<") or "worker process was restarted" in s:
+        # system notices are not part of the conversation
+        if (not s or s.startswith("<") or "worker process was restarted" in s
+                or s.startswith("You've hit your") or s == "[Request interrupted by user]"):
             continue
         turns.append((t, s))
 
