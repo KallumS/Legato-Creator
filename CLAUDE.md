@@ -205,3 +205,14 @@ audio alone, without MIDI (0002); a transition noise (bow grind, brass
 blip) taken from the library's own attacks; per-channel lines (divisi on
 one track); a library whose legato should be kept on some notes; the old
 note's fundamental on semitone steps.
+
+## Themes and fades
+
+The window is drawn in one of eleven themes, chosen in Options → Theme (0009),
+and what a click changes fades. The `kt_…` functions hold both. Colours stay
+written in the house scheme and are turned as they're set, so **every new
+`gfx_set` or `gfx_r = …` goes through the function that ends with
+`kt_turn()`**. `kt_begin()` starts a frame and `kt_end()` ends it; images 126
+and 127 are theirs. New sliders go after Theme and Fades. `kt_host` set by the
+host (Kalibre) means it does both itself. The code is the same in the whole
+family: change it everywhere or nowhere.

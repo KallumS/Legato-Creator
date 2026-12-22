@@ -1,7 +1,7 @@
 desc:Legato Creator MIDI
 //tags: MIDI legato orchestral
 //author: Kallum Shah
-//version: 1.0
+//version: 1.1
 //
 // Put this BEFORE your instrument, and Legato Creator AFTER it, on the same
 // track. This one passes everything through untouched and tells Legato
@@ -13,6 +13,7 @@ desc:Legato Creator MIDI
 // slot of 512 numbers per track. Slot layout - keep it the same in both files:
 //   [0] block count (goes up every block: Legato Creator knows this is here)
 //   [1] events written, ever       [2] (spare)       [3] samples this block
+//   [4] the theme Legato Creator is shown in
 //   [16 + 5 * (n % 64)] event n: block count, offset, status, data 1, data 2
 
 options:gmem=LegatoCreator
@@ -23,7 +24,125 @@ out_pin:right
 
 @init
 gfx_ext_retina = 1;
-gfx_clear = 35 + 39 * 256 + 46 * 65536;   // the house ground, #23272E
+gfx_clear = 35 + 39 * 256 + 46 * 65536;   // the house ground, #23272E, until the theme is known
+// ==== The look: themes and fades. The same in every device of the family. ====
+//
+// Themes are Kalibre's. The window is drawn in the first one's colours, and
+// kt_turn(), after a colour is set, turns it to the chosen theme's: a grey to
+// the theme's grey of the same step, the yellow to the theme's accent, any other
+// colour its own hue at the theme's brightness. In the first it does nothing.
+// was shown is laid over what is, less of it each frame. A drag is never faded.
+// kt_host is 1 in a host that does both itself (Kalibre).
+KT_THEMES = 11;
+
+function kt_pick(n)
+(
+  n == 1 ? ( // Violet Lime
+    kt_a = 0x9BFF5A; kt_1 = 0x150D19; kt_2 = 0x201427; kt_3 = 0x25172D; kt_4 = 0x2C1C36; kt_5 = 0x463153;
+    kt_6 = 0x7C658B; kt_7 = 0x9786A2; kt_8 = 0xBBB6BF; kt_9 = 0xE1DEE2; kt_10 = 0xF4F3F4;
+  )
+  : n == 2 ? ( // Crimson Night
+    kt_a = 0xFF7E6E; kt_1 = 0x1B0B0C; kt_2 = 0x291213; kt_3 = 0x301516; kt_4 = 0x39181A; kt_5 = 0x582D30;
+    kt_6 = 0x906063; kt_7 = 0xA58385; kt_8 = 0xC0B5B5; kt_9 = 0xE3DEDE; kt_10 = 0xF4F3F3;
+  )
+  : n == 3 ? ( // Obsidian
+    kt_a = 0xC9B6FF; kt_1 = 0x080809; kt_2 = 0x0D0C0E; kt_3 = 0x0F0E11; kt_4 = 0x111114; kt_5 = 0x1D1C20;
+    kt_6 = 0x75737D; kt_7 = 0x929097; kt_8 = 0xB9B9BB; kt_9 = 0xE0E0E1; kt_10 = 0xF3F3F4;
+  )
+  : n == 4 ? ( // Porcelain
+    kt_a = 0x7CC6FF; kt_1 = 0xFBFBFC; kt_2 = 0xF0F1F2; kt_3 = 0xEAEBEE; kt_4 = 0xE6E7EA; kt_5 = 0xC8CBD0;
+    kt_6 = 0x7E8590; kt_7 = 0x7A7E85; kt_8 = 0x434B56; kt_9 = 0x1E1E20; kt_10 = 0x0C0C0C;
+  )
+  : n == 5 ? ( // Cobalt Flare
+    kt_a = 0xFF8A70; kt_1 = 0x0B101B; kt_2 = 0x11182A; kt_3 = 0x141C31; kt_4 = 0x18213A; kt_5 = 0x2C3859;
+    kt_6 = 0x5F6D91; kt_7 = 0x828CA6; kt_8 = 0xB4B8C0; kt_9 = 0xDEDFE3; kt_10 = 0xF3F3F4;
+  )
+  : n == 6 ? ( // Emerald Glow
+    kt_a = 0x6CFF8E; kt_1 = 0x0D1910; kt_2 = 0x142719; kt_3 = 0x172D1E; kt_4 = 0x1C3623; kt_5 = 0x31533B;
+    kt_6 = 0x658B6F; kt_7 = 0x86A28E; kt_8 = 0xBDC3BE; kt_9 = 0xDEE2E0; kt_10 = 0xF3F4F3;
+  )
+  : n == 7 ? ( // Ember Gold
+    kt_a = 0xFFCB45; kt_1 = 0x1A0F0D; kt_2 = 0x271713; kt_3 = 0x2E1B17; kt_4 = 0x37201B; kt_5 = 0x543730;
+    kt_6 = 0x8C6B63; kt_7 = 0xA28B85; kt_8 = 0xBFB7B5; kt_9 = 0xE2DFDE; kt_10 = 0xF4F3F3;
+  )
+  : n == 8 ? ( // Frostbite
+    kt_a = 0x8FF3FF; kt_1 = 0x0D161A; kt_2 = 0x132127; kt_3 = 0x17272E; kt_4 = 0x1B2E37; kt_5 = 0x304A54;
+    kt_6 = 0x63808C; kt_7 = 0x859AA2; kt_8 = 0xB5BCBF; kt_9 = 0xDEE1E2; kt_10 = 0xF3F4F4;
+  )
+  : n == 9 ? ( // Copper Tide
+    kt_a = 0xFFA04D; kt_1 = 0x0C1A18; kt_2 = 0x122824; kt_3 = 0x15302B; kt_4 = 0x193833; kt_5 = 0x2E564F;
+    kt_6 = 0x618F86; kt_7 = 0x84A49E; kt_8 = 0xBEC5C4; kt_9 = 0xDEE3E2; kt_10 = 0xF3F4F4;
+  )
+  : n == 10 ? ( // Plum Gold
+    kt_a = 0xFFD166; kt_1 = 0x180F16; kt_2 = 0x241622; kt_3 = 0x2B1A28; kt_4 = 0x331F2F; kt_5 = 0x4F364B;
+    kt_6 = 0x866982; kt_7 = 0x9E8A9B; kt_8 = 0xBDB7BC; kt_9 = 0xE2DFE1; kt_10 = 0xF4F3F4;
+  );
+  kt_0 = n == 4 ? 0xFFFFFF : 0; kt_11 = n == 4 ? 0 : 0xFFFFFF;   // Porcelain is the light one
+  kt_light = n == 4;
+  kt_n = n;
+);
+
+function kt_lin(v) ( v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ^ 2.4; );
+function kt_lum(r, g, b) ( 0.2126 * kt_lin(r) + 0.7152 * kt_lin(g) + 0.0722 * kt_lin(b); );
+function kt_lumc(c) ( kt_lum(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255); );
+function kt_step(lo, hi, y0, y1) ( kt_lo = lo; kt_hi = hi; kt_t = min(1, (kt_yy - y0) / (y1 - y0)); );
+function kt_hue(r, g, b) local(mx, mn, d) // to kt_h, 0 to 6
+(
+  mx = max(r, max(g, b)); mn = min(r, min(g, b)); d = max(0.000001, mx - mn);
+  kt_h = mx == mn ? 0 : mx == r ? (g - b) / d + (g < b ? 6 : 0) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
+  kt_s = mx == mn ? 0 : d / max(0.000001, 1 - abs(mx + mn - 1));
+);
+
+function kt_turn() local(r, g, b, chroma, gr, gg, gb, want, ah, as, hr, hg, hb, lo, hi, m, c, k, d)
+(
+  kt_n > 0 ? (
+    r = min(1, max(0, gfx_r)); g = min(1, max(0, gfx_g)); b = min(1, max(0, gfx_b));
+    kt_yy = kt_lum(r, g, b);
+    kt_yy < 0.006897 ? kt_step(kt_0, kt_1, 0.000000, 0.006897)
+    : kt_yy < 0.012197 ? kt_step(kt_1, kt_2, 0.006897, 0.012197)
+    : kt_yy < 0.015733 ? kt_step(kt_2, kt_3, 0.012197, 0.015733)
+    : kt_yy < 0.020056 ? kt_step(kt_3, kt_4, 0.015733, 0.020056)
+    : kt_yy < 0.050607 ? kt_step(kt_4, kt_5, 0.020056, 0.050607)
+    : kt_yy < 0.175588 ? kt_step(kt_5, kt_6, 0.050607, 0.175588)
+    : kt_yy < 0.280544 ? kt_step(kt_6, kt_7, 0.175588, 0.280544)
+    : kt_yy < 0.464918 ? kt_step(kt_7, kt_8, 0.280544, 0.464918)
+    : kt_yy < 0.749921 ? kt_step(kt_8, kt_9, 0.464918, 0.749921)
+    : kt_yy < 0.902940 ? kt_step(kt_9, kt_10, 0.749921, 0.902940)
+    : kt_step(kt_10, kt_11, 0.902940, 1.000000);
+    gr = (((kt_lo >> 16) & 255) * (1 - kt_t) + ((kt_hi >> 16) & 255) * kt_t) / 255;
+    gg = (((kt_lo >> 8) & 255) * (1 - kt_t) + ((kt_hi >> 8) & 255) * kt_t) / 255;
+    gb = ((kt_lo & 255) * (1 - kt_t) + (kt_hi & 255) * kt_t) / 255;
+    chroma = max(r, max(g, b)) - min(r, min(g, b));
+    chroma > 0.05 ? (
+      want = kt_lumc(kt_lo) * (1 - kt_t) + kt_lumc(kt_hi) * kt_t;
+      kt_hue(r, g, b); ah = kt_h; as = kt_s;
+      d = abs(ah - 0.949020); d > 3 ? d = 6 - d;
+      d < 0.48 && as >= 0.3 ? ( // the family's yellows and oranges: the accent
+        kt_hue(((kt_a >> 16) & 255) / 255, ((kt_a >> 8) & 255) / 255, (kt_a & 255) / 255);
+        ah = kt_h; as *= kt_s;
+        want = kt_light ? max(want, 0.13) : min(want, kt_lumc(kt_a));
+      );
+      hr = min(1, max(0, abs(ah - 3) - 1)) - 0.5;
+      hg = min(1, max(0, 2 - abs(ah - 2))) - 0.5;
+      hb = min(1, max(0, 2 - abs(ah - 4))) - 0.5;
+      lo = 0; hi = 1; k = 0;
+      while (k < 12) (
+        m = (lo + hi) * 0.5; c = (1 - abs(2 * m - 1)) * as;
+        kt_lum(m + c * hr, m + c * hg, m + c * hb) < want ? lo = m : hi = m;
+        k += 1;
+      );
+      k = min(1, (chroma - 0.05) / 0.1); // a grey with a little colour is partly both
+      gr += (m + c * hr - gr) * k; gg += (m + c * hg - gg) * k; gb += (m + c * hb - gb) * k;
+    );
+    gfx_r = gr; gfx_g = gg; gfx_b = gb;
+  );
+);
+
+// What gfx_clear wants, of the colour set now.
+function kt_clear() ( gfx_clear = floor(gfx_r * 255 + 0.5) + floor(gfx_g * 255 + 0.5) * 256 + floor(gfx_b * 255 + 0.5) * 65536; );
+
+function kt_begin() ( kt_pick(kt_host ? 0 : min(KT_THEMES - 1, max(0, floor(gmem[base + 4] + 0.5)))); );
+// ==== end of the look ====
 SLOT = 512;
 RING = 64;
 
@@ -57,11 +176,13 @@ while (midirecv(ofs, m1, m2, m3)) (
 
 @gfx 420 64
 // The house scheme (docs/COLOUR.md): dark cool-grey ground, text 7:1.
+kt_begin();   // in the theme chosen in Legato Creator, on this track
+gfx_set(35/255, 39/255, 46/255); kt_turn(); kt_clear(); gfx_rect(0, 0, gfx_w, gfx_h);
 scale = gfx_ext_retina > 0 ? gfx_ext_retina : 1;
 gfx_setfont(1, "Arial", 13 * scale);
-gfx_set(221/255, 225/255, 231/255);
+gfx_set(221/255, 225/255, 231/255); kt_turn();
 gfx_x = 12 * scale; gfx_y = 12 * scale;
 gfx_drawstr("Sending notes to Legato Creator on this track.");
-gfx_set(176/255, 182/255, 192/255);
+gfx_set(176/255, 182/255, 192/255); kt_turn();
 gfx_x = 12 * scale; gfx_y = 12 * scale + 22 * scale;
 gfx_drawstr("Put Legato Creator after the instrument.");

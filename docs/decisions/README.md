@@ -15,3 +15,4 @@ note pointing at the one that replaced it.
 | [0006](0006-where-a-join-is-made.md) | Where a join is made |
 | [0007](0007-reapers-sliders-for-settings-the-window-for-what-happened.md) | REAPER's sliders for the settings; the window for what happened (house style, Apple's HIG) |
 | [0008](0008-tests-run-the-real-jsfx.md) | The tests run the real JSFX, on EEL2, against a stand-in library |
+| [0009](0009-the-window-in-eleven-themes.md) | The window in eleven themes, and what changes fades |

@@ -22,6 +22,7 @@
 //
 // Usage: jsfxhost commands.txt   (see tools/host/README.md)
 
+#include <chrono>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -367,6 +368,17 @@ static EEL_F NSEEL_CGEN_CALL h_gfx_getchar(void *opaque, INT_PTR np, EEL_F **p) 
   return k;
 }
 
+static EEL_F NSEEL_CGEN_CALL h_time_precise(void *, INT_PTR, EEL_F **) {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+// Offscreen pictures, for the fades: a copy laid over the window is written
+// down ("blit <image> <alpha>"), one kept offscreen isn't.
+static EEL_F *NSEEL_CGEN_CALL h_gfx_setimgdim(void *opaque, EEL_F *img, EEL_F *w, EEL_F *h) { return img; }
+static EEL_F NSEEL_CGEN_CALL h_gfx_blit(void *opaque, INT_PTR np, EEL_F **p) {
+  Fx *fx = (Fx *)opaque;
+  if (g_gfxlog && *p[0] >= 0) fprintf(g_gfxlog, "blit %g %.4f\n", *p[0], *fx->gfx_a);
+  return 0;
+}
 static EEL_F NSEEL_CGEN_CALL h_gfx_showmenu(void *opaque, INT_PTR np, EEL_F **p) {
   const char *s = getstr(opaque, *p[0]);
   if (g_gfxlog) fprintf(g_gfxlog, "menu |%s\n", s ? s : "");
@@ -394,6 +406,9 @@ static void registerAll() {
   NSEEL_addfunc_retptr("gfx_measurestr", 3, NSEEL_PProc_THIS, &h_gfx_measurestr);
   NSEEL_addfunc_varparm("gfx_drawstr", 1, NSEEL_PProc_THIS, &h_gfx_drawstr);
   NSEEL_addfunc_varparm("gfx_getchar", 0, NSEEL_PProc_THIS, &h_gfx_getchar);
+  NSEEL_addfunc_retptr("gfx_setimgdim", 3, NSEEL_PProc_THIS, &h_gfx_setimgdim);
+  NSEEL_addfunc_varparm("time_precise", 0, NSEEL_PProc_THIS, &h_time_precise);
+  NSEEL_addfunc_varparm("gfx_blit", 1, NSEEL_PProc_THIS, &h_gfx_blit);
   NSEEL_addfunc_varparm("gfx_showmenu", 1, NSEEL_PProc_THIS, &h_gfx_showmenu);
 }
 

@@ -83,11 +83,18 @@ notes. Left 3 alone: 2 in chords, 1 leap over 12 semitones." Then the
 last six seconds you heard: the notes as grey bars, each join as a yellow
 line showing the glide it made.
 
-**Text Size…** at the top right makes the window's words larger, up to
-200%; Cmd+= and Cmd+- (Ctrl on Windows) do the same, Cmd+0 puts it back.
+**Options → Text Size** at the top right makes the window's words larger, up
+to 200%; Cmd+= and Cmd+- (Ctrl on Windows) do the same, Cmd+0 puts it back.
 Tab puts a ring round the button, Return opens it, Esc lets go. A plug-in
 window can't make itself bigger, so if you grow the text, grow the window
 too: in a small window the picture and the smaller print give way first.
+
+- **Options → Theme**: the window in any of Kalibre's eleven colour themes:
+  Midnight Yellow (as it always was), Violet Lime, Crimson Night, Obsidian,
+  Porcelain (the light one), Cobalt Flare, Emerald Glow, Ember Gold,
+  Frostbite, Copper Tide and Plum Gold.
+- What a click changes in the window passes from how it was to how it is,
+  instead of jumping. **Fades** in the same menu turns them off.
 
 ## Timing
 
@@ -168,6 +175,6 @@ real plug-ins, and measures what comes out: the pitch path of each join,
 the attack, the loudness, the old note's harmonics, every slider doing what
 it says, which notes are joined and which aren't, MIDI passing through
 untouched, and the window - every word 7:1 on what's under it, nothing off
-the edge from 100% to 200%, the keys and the Text Size menu. 193 checks in
+the edge from 100% to 200%, the keys and the Options menu. 193 checks in
 all. Every test was proved by breaking the code on purpose and watching it
 fail (`tools/bite.sh`).

@@ -106,9 +106,9 @@ def under(fr, k):
 
 
 def button(fr):
-    """The Text Size… button: the filled rect its label sits on."""
+    """The Options button: the filled rect its label sits on."""
     for k, it in enumerate(fr["items"]):
-        if it[0] == "text" and it[4] == "Text Size…":
+        if it[0] == "text" and it[4] == "Options":
             for r in fr["items"][:k][::-1]:
                 if r[0] == "rect" and r[2] == 1:
                     return r[1], it
@@ -127,11 +127,11 @@ for line in out.splitlines():
     head = p[0].split()
     sl[int(head[1])] = {"hidden": head[6] == "1", "label": p[1], "values": p[2:]}
 want = {1: "Transition time (ms)", 2: "Style", 3: "Attack hide (ms)", 4: "Loudness dip (dB)",
-        5: "Old note cut (dB)", 6: "Largest leap (semitones)", 7: "Gap allowed (ms)", 8: "Text size (%)"}
+        5: "Old note cut (dB)", 6: "Largest leap (semitones)", 7: "Gap allowed (ms)", 8: "Text size (%)", 9: "Theme", 10: "Fades"}
 S.check({k: v["label"] for k, v in sl.items()} == want, "the sliders and their labels, in sentence case")
 S.check(sl[2]["values"] == ["Legato", "Slide", "By Velocity"], "Style's values in title style")
-S.check(sl[8]["hidden"] and not any(sl[k]["hidden"] for k in range(1, 8)),
-        "Text size is kept out of the sliders (the window has Text Size…); the rest are REAPER's own sliders")
+S.check(all(sl[k]["hidden"] for k in (8, 9, 10)) and not any(sl[k]["hidden"] for k in range(1, 8)),
+        "Text size and the look are kept out of the sliders (the window has Options); the rest are REAPER's own sliders")
 
 # ---- every size: words 7:1, 13 points grown, 28-point button, nothing off the edge --
 shots = []
@@ -156,7 +156,7 @@ for (w, h, ret, pct), fr in zip(sizes, frs):
     S.check(not out_s, name + ": nothing drawn off the window")
     b, label = button(fr)
     S.check(b is not None and abs(b[3] - 28 * sc) < 0.6 and b[2] >= max(28 * sc, label[1][2] + 24 * sc - 0.6),
-            name + ": Text Size… is 28 points tall and wider than its label")
+            name + ": Options is 28 points tall and wider than its label")
     overlap = [t for t in ts if t is not label and b and not (t[1][0] + t[1][2] <= b[0] or t[1][0] >= b[0] + b[2]
                                                              or t[1][1] + t[1][3] <= b[1] or t[1][1] >= b[1] + b[3])]
     S.check(not overlap, name + ": no words under the button")
@@ -213,7 +213,9 @@ S.check(whole == "No notes are arriving. Put Legato Creator MIDI before your ins
 frs3, _ = frames(notes=[(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)], shots=[[frame(640, 300)]])
 S.check(any(t[4] == "Joined 1 note." for t in texts(frs3[0])), "one join reads “Joined 1 note.”")
 
-# ---- the keyboard and Text Size… ------------------------------------------------
+MENU = (">Text Size|!100%|125%|150%|<200%||>Theme|!Midnight Yellow|Violet Lime|Crimson Night|Obsidian|Porcelain|"
+        "Cobalt Flare|Emerald Glow|Ember Gold|Frostbite|Copper Tide|<Plum Gold|!Fades")
+# ---- the keyboard and Options ------------------------------------------------
 frs4, dumps = frames(shots=[["key 61", frame(640, 300, cap=4)]])
 S.check(dumps["slider8"] == 125, "Cmd+= makes the text larger (%g%%)" % dumps["slider8"])
 frs4, dumps = frames(shots=[["set FX 8 150", "key 45", frame(640, 300, cap=4)]])
@@ -226,15 +228,15 @@ frs4, dumps = frames(shots=[["key 61", frame(640, 300, cap=0)]])
 S.check(dumps["slider8"] == 100, "= alone, without Cmd, changes nothing")
 frs4, dumps = frames(shots=[["key 9", frame(640, 300)]])
 ring = [it for it in frs4[0]["items"] if it[0] == "rect" and it[2] == 0 and it[3] == FOCUS]
-S.check(len(ring) == 1, "Tab puts a ring round Text Size… (near-white, not the yellow)")
+S.check(len(ring) == 1, "Tab puts a ring round Options (near-white, not the yellow)")
 frs4, dumps = frames(shots=[["key 9", frame(640, 300)], ["key 13", "menu 4", frame(640, 300)]])
-S.check(frs4[1]["menus"] == ["!100%|125%|150%|200%"], "Return opens its menu, the size in use ticked")
+S.check(frs4[1]["menus"] == [MENU], "Return opens its menu, the size in use ticked")
 S.check(dumps["slider8"] == 200, "choosing 200% sets it")
 frs4, dumps = frames(shots=[["key 9", "key 27", frame(640, 300)]])
 S.check(not [it for it in frs4[0]["items"] if it[0] == "rect" and it[2] == 0 and it[3] == FOCUS], "Esc lets go of it")
 b, _ = button(frs[0])
 frs4, dumps = frames(shots=[["menu 2", frame(640, 300, 1, b[0] + 5, b[1] + 5, 1)]])
-S.check(frs4[0]["menus"] == ["!100%|125%|150%|200%"] and dumps["slider8"] == 125, "a click on Text Size… opens it too")
+S.check(frs4[0]["menus"] == [MENU] and dumps["slider8"] == 125, "a click on Options opens it too")
 
 # ---- Legato Creator MIDI's window ---------------------------------------------
 with tempfile.TemporaryDirectory() as d:

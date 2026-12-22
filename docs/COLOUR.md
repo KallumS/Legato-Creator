@@ -18,13 +18,13 @@ the reasons). If you change a colour in `effects/Legato Creator.jsfx` (the
 | Body text | `#DDE1E7` | the message, what was done | 11.4:1 |
 | Secondary text | `#B0B6C0` | the legend, the delay | 7.4:1 |
 | Warning text | `#FF9E96` | "No notes are arriving…" | 7.6:1 |
-| Controls | `#A9AFBA` | the Text Size… button; the notes in the picture | |
+| Controls | `#A9AFBA` | the Options button; the notes in the picture | |
 | Control, pointer over it | `#C0C6CF` | the button | |
 | Ink | `#14171C` | the button's label | 8.2:1 on `#A9AFBA` |
 | Accent | `#FFF200` | the joins in the picture - never words | |
 | Roll ground | `#111419` | behind the picture | |
 | Rule | `#3A404A` | the picture's edge | |
-| Focus ring | `#F2F4F7` | round Text Size… when the keyboard is on it (not the accent: yellow means on, and a focused button need not be) | |
+| Focus ring | `#F2F4F7` | round Options when the keyboard is on it (not the accent: yellow means on, and a focused button need not be) | |
 
 Legato Creator MIDI's window: the ground, one line of body text, one of
 secondary text.
@@ -54,3 +54,11 @@ ground, so its label takes the ink, not the body text colour.
   --focus:         #F2F4F7;
 }
 ```
+
+## In another theme
+
+The values here are the first theme's, Midnight Yellow. In the other ten
+(Options → Theme, 0009) each one is turned to the theme's as it's drawn: a
+grey along the theme's ramp by its lightness, the yellow to the theme's
+accent, any other colour keeping its hue. Write new colours from this page;
+the theme does the rest.
