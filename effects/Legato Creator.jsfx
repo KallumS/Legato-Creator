@@ -487,7 +487,6 @@ function voice_start(j, p, fresh) local(i) (
   v_j = j;
   v_semfrom = v_sem;
   v_gfrom = g_cur;
-  v_ts = p;
   j[J_STATE] = 2;
   (j[J_HIS])[3] = R_JOINED;
   (j[J_HIS])[4] = p;
