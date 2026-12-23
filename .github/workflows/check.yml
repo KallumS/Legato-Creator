@@ -1,0 +1,22 @@
+name: Check
+
+on:
+  push:
+    branches: [ccr-e1aa53e4-3cytjx]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python's parts
+        run: |
+          pip install -q numpy pillow
+      - name: The tests
+        run: |
+          bash tools/test.sh
