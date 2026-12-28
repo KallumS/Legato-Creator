@@ -89,10 +89,13 @@ Tab puts a ring round the button, Return opens it, Esc lets go. A plug-in
 window can't make itself bigger, so if you grow the text, grow the window
 too: in a small window the picture and the smaller print give way first.
 
-- **Options → Theme**: the window in any of Kalibre's eleven colour themes:
-  Midnight Yellow (as it always was), Violet Lime, Crimson Night, Obsidian,
-  Porcelain (the light one), Cobalt Flare, Emerald Glow, Ember Gold,
-  Frostbite, Copper Tide and Plum Gold.
+- **Options → Theme**: the window in any of Kalibre's twenty-one colour
+  themes: Midnight Yellow (as it always was), Violet Lime, Crimson Night,
+  Obsidian, Porcelain, Cobalt Flare, Emerald Glow, Ember Gold, Frostbite,
+  Copper Tide, Plum Gold, Pebble Lemon, Graphite Tangerine, Gunmetal Blue,
+  Slate Mint, Ink Azure, Chalk Apricot, Concrete Green, Steel Turquoise, Linen
+  Meadow and Silver Lagoon. Porcelain, Pebble Lemon, Chalk Apricot, Concrete
+  Green, Linen Meadow and Silver Lagoon are the light ones.
 - What a click changes in the window passes from how it was to how it is,
   instead of jumping. **Fades** in the same menu turns them off.
 

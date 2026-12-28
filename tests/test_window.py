@@ -214,7 +214,9 @@ frs3, _ = frames(notes=[(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)], shots=[[fram
 S.check(any(t[4] == "Joined 1 note." for t in texts(frs3[0])), "one join reads “Joined 1 note.”")
 
 MENU = (">Text Size|!100%|125%|150%|<200%||>Theme|!Midnight Yellow|Violet Lime|Crimson Night|Obsidian|Porcelain|"
-        "Cobalt Flare|Emerald Glow|Ember Gold|Frostbite|Copper Tide|<Plum Gold|!Fades")
+        "Cobalt Flare|Emerald Glow|Ember Gold|Frostbite|Copper Tide|Plum Gold|"
+        "Pebble Lemon|Graphite Tangerine|Gunmetal Blue|Slate Mint|Ink Azure|"
+        "Chalk Apricot|Concrete Green|Steel Turquoise|Linen Meadow|<Silver Lagoon|!Fades")
 # ---- the keyboard and Options ------------------------------------------------
 frs4, dumps = frames(shots=[["key 61", frame(640, 300, cap=4)]])
 S.check(dumps["slider8"] == 125, "Cmd+= makes the text larger (%g%%)" % dumps["slider8"])
