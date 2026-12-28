@@ -34,6 +34,11 @@
         <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/522a17cdc6763e895bd47d7e0c703647f1b16f8f/effects/Legato%20Creator.jsfx</source>
         <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/522a17cdc6763e895bd47d7e0c703647f1b16f8f/effects/Legato%20Creator%20MIDI.jsfx</source>
       </version>
+      <version name="1.2" author="kallums" time="2026-12-28T16:34:40Z">
+        <changelog><![CDATA[Twenty-one themes to choose from: ten new, and the earlier ones further apart, each with its own colour of button. Every word still reads clearly in all of them.]]></changelog>
+        <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/6fa409f6910f119c0ebadda4dadf80836712ed01/effects/Legato%20Creator.jsfx</source>
+        <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/6fa409f6910f119c0ebadda4dadf80836712ed01/effects/Legato%20Creator%20MIDI.jsfx</source>
+      </version>
     </reapack>
 
   </category>
