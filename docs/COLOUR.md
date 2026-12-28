@@ -57,7 +57,7 @@ ground, so its label takes the ink, not the body text colour.
 
 ## In another theme
 
-The values here are the first theme's, Midnight Yellow. In the other ten
+The values here are the first theme's, Midnight Yellow. In the other nineteen
 (Options → Theme, 0009) each one is turned to the theme's as it's drawn: a
 grey along the theme's ramp by its lightness, the yellow to the theme's
 accent, any other colour keeping its hue. Write new colours from this page;
