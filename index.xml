@@ -39,6 +39,11 @@
         <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/6fa409f6910f119c0ebadda4dadf80836712ed01/effects/Legato%20Creator.jsfx</source>
         <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/6fa409f6910f119c0ebadda4dadf80836712ed01/effects/Legato%20Creator%20MIDI.jsfx</source>
       </version>
+      <version name="1.3" author="kallums" time="2026-12-28T19:32:28Z">
+        <changelog><![CDATA[Twenty themes to choose from now: Porcelain is gone. Whichever other theme you use stays as it is.]]></changelog>
+        <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/33545a021321621d32310d3c896ef478e125f0bf/effects/Legato%20Creator.jsfx</source>
+        <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/33545a021321621d32310d3c896ef478e125f0bf/effects/Legato%20Creator%20MIDI.jsfx</source>
+      </version>
     </reapack>
 
   </category>
