@@ -46,7 +46,9 @@ what you hear at any moment is input time `p = nin - LA`, `LA` = 250 ms
 2. **The rules** (`noteon`, [0006](docs/decisions/0006-where-a-join-is-made.md)):
    one note held or released within *Gap allowed*, a different note within
    *Largest leap*, not within `chordwin` (35 ms) of the note before - which also
-   takes back a join into that note (`J_CANCEL`). `alloff` ends the line. A join record (`JN`,
+   takes back a join into that note (`J_CANCEL`). `alloff` ends the line.
+   A note outside `rangelo` .. `rangehi` never reaches `noteon` (`handle`): only
+   `n_range` knows of it. A join record (`JN`,
    fields `J_…`) gets its transition `D` and curve `K` from Style, and
    `J_TSRAW` = note-on - 0.7 D. That part is at most `maxpre` (215 ms: the
    look-ahead less the wait for a chord), and D is shortened to fit. Everything noted in the history (`HIS`) for
@@ -137,7 +139,7 @@ LC_SAY=1 python3 tests/test_sound.py     # every check, passing ones too
 | | |
 | --- | --- |
 | `test_sound.py` | What you hear. The delay reported and nothing changed with no notes, at 44.1/48/96 kHz (sample for sample); one join measured end to end (the old note untouched before it, pitch from C4, arriving on D4's note-on, only rising, always pitched, the attack 20 dB or more quieter, no loudness step over 2 dB, smoother than the overlap, the old note's harmonics 15 dB or more down, the new note's untouched, the instrument's own sound once the old note has died, its stereo kept); eleven intervals up and down from C2 to G6; instruments sounding an octave away (and the cycle read as the one heard) and a library 50 cents flat; every slider (Style, By Velocity, Transition time, Attack hide - when the new note's own sound is back, exactly - Loudness dip, Old note cut); soft into loud; a note lifted early (the instrument's own release 35 ms later, exactly); a run of eight; a 7-second trill at 48 and 96 kHz and three octaves up and down, in tune throughout; wide leaps down without silence; the join as loud as the new note at eight intervals from two notes; the longest slides arriving within 50 ms. |
-| `test_rules.py` | Where a join is made: overlap, gaps either side of Gap allowed, chords, a note into a chord (taken back), leaps either side of Largest leap, repeats, a note too short to copy, All Notes Off and All Sound Off (also within Gap allowed), a chord spread over 34 ms under the longest transitions; where notes come from (Legato Creator MIDI, MIDI through the instrument, both, neither, another track, the master); block sizes; the same sound from either source; every MIDI event out unchanged. |
+| `test_rules.py` | Where a join is made: overlap, gaps either side of Gap allowed, chords, a note into a chord (taken back), leaps either side of Largest leap, repeats, a note too short to copy, All Notes Off and All Sound Off (also within Gap allowed), keyswitches outside the playable range (the line sample for sample as without them), a chord spread over 34 ms under the longest transitions; where notes come from (Legato Creator MIDI, MIDI through the instrument, both, neither, another track, the master); block sizes; the same sound from either source; every MIDI event out unchanged. |
 | `test_window.py` | The sliders' words; at nine sizes (100-200%, Retina, narrow, short, and 400x300 at 200%): 13-point text scaled, 7:1, nothing off the edge or under the button, the button's size, the message first and never squeezed into more than three lines; the longest counts shrinking to the totals in the smallest window; the picture and legend giving way; colours keeping their meanings; the warning; the counts in words; Cmd+= / - / 0, Tab, Return, Esc, the menu, a click; Legato Creator MIDI's window. |
 
 The stand-in library (`lc.render`): each note its own voice - additive

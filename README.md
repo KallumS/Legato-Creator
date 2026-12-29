@@ -75,6 +75,7 @@ note in tune, every attack 21 dB or more quieter.
 | **Old note cut** | How far the old note's ringing under the new one is taken down, 0-40 dB. 0 leaves the library's release as it is. |
 | **Largest leap** | The widest interval that's joined, 1-24 semitones. Past an octave down, the join gets darker as well as lower. Wider leaps are left as separate notes. |
 | **Gap allowed** | How long after the last note ends a new note still counts as joined, 0-250 ms. Longer than that is a rest. |
+| **Lowest note**, **Highest note** | The instrument's playable range, as MIDI note numbers (C4 is 60; in Kontakt that key is called C3). Notes outside it are taken for keyswitches: they still reach the instrument, but play no part in the line. As it comes, every note counts as music. |
 
 Every setting is a REAPER slider, so it can be automated - a passage of
 slides, a run with a shorter transition.
@@ -159,6 +160,11 @@ instrument and **JS: Legato Creator** after it.
 **It says no notes are arriving.** Legato Creator MIDI isn't before the
 instrument on the same track (or is bypassed). Put it first in the chain.
 
+**Nothing is joined, and the library uses keyswitches.** Set *Lowest note*
+(or *Highest note*, if they sit above) to the end of the instrument's
+playable range. Otherwise a keyswitch counts as a note of the line, and one
+held down makes everything a chord.
+
 **Nothing is joined.** Check the count in the window: if it says your notes
 were left alone "in chords", the notes start together or more than one is
 held - legato is one line at a time. If it says nothing at all, the notes
@@ -181,6 +187,6 @@ real plug-ins, and measures what comes out: the pitch path of each join,
 the attack, the loudness, the old note's harmonics, every slider doing what
 it says, which notes are joined and which aren't, MIDI passing through
 untouched, and the window - every word 7:1 on what's under it, nothing off
-the edge from 100% to 200%, the keys and the Options menu. 227 checks in
+the edge from 100% to 200%, the keys and the Options menu. 244 checks in
 all. Every test was proved by breaking the code on purpose and watching it
 fail (`tools/bite.sh`).

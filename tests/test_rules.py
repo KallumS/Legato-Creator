@@ -81,6 +81,30 @@ for sr, late, sl in ((48000, 0.034, {1: 200, 2: 1}), (48000, 0.034, {1: 250}), (
     S.check(says(d, chord=2) and np.max(np.abs(y[:m] - x[:m])) < 1e-6,
             "%d Hz, %s: a chord spread over 34 ms is untouched from start to end (%s)" % (sr, sl, got(d)))
 
+# ---- the playable range: keyswitches are not music --------------------------------
+RANGE = {11: 36, 12: 96}
+x = lc.render([A, B], SR)
+plain = lc.run(x, [A, B], SR)[0]
+for what, ks in (("a low keyswitch held under the line", (0.2, 2.6, 24, 100)),
+                 ("a high one", (0.2, 2.6, 108, 1)),
+                 ("one tapped during the first note", (1.2, 1.3, 24, 100)),
+                 ("one tapped just before the second", (1.49, 1.56, 24, 100)),
+                 ("one tapped just after it", (1.51, 1.56, 24, 100)),
+                 ("one a semitone below the range", (0.2, 2.6, 35, 100)),
+                 ("one a semitone above it", (0.2, 2.6, 97, 100))):
+    y, d, _, _ = lc.run(x, [A, B, ks], SR, sliders=RANGE)
+    S.check(says(d, joined=1) and d["n_range"] == 1 and np.max(np.abs(y - plain)) < 1e-6,
+            "%s: the line sounds just as it does without it (%s, outside %d)" % (what, got(d), d["n_range"]))
+_, d, _, _ = lc.run(x, [A, B, (0.2, 2.6, 24, 100)], SR)
+S.check(d["n_joined"] == 0 and d["n_range"] == 0, "with the range left wide open, every note is music (%s)" % got(d))
+y, d, _, _ = lc.run(x, [A, B], SR, sliders={11: 60, 12: 62})
+S.check(says(d, joined=1) and d["n_range"] == 0, "the lowest and highest notes are inside the range (%s)" % got(d))
+_, d, _, _ = lc.run(x, [A, B, (0.2, 2.6, 24, 100)], SR, sliders={11: 96, 12: 36})
+S.check(says(d, joined=1), "the two set the wrong way round still make the same range (%s)" % got(d))
+ev = [(0.2, 144, 24, 100), (0.5, 144, 60, 100), (1.5, 144, 62, 100), (1.55, 128, 60, 0), (2.5, 128, 62, 0), (2.6, 128, 24, 0)]
+_, d, _, _ = lc.run(x, ev, SR, sliders=RANGE, midithru=True, midiout=True)
+S.check(d["_midi"] == d["_midi_in"], "keyswitches still go through to whatever comes next")
+
 # ---- where the notes come from ---------------------------------------------------
 d, _, _ = counts([A, B])
 S.check(d["source"] == 1, "with Legato Creator MIDI before the instrument, reads its notes")

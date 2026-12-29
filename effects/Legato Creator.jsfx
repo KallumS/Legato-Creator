@@ -1,7 +1,7 @@
 desc:Legato Creator
 //tags: legato orchestral transitions sample library
 //author: Kallum Shah
-//version: 1.4
+//version: 1.5
 //
 // Joins the notes of a line the way a legato patch does, for an instrument
 // that has no legato of its own - using the instrument's own sound.
@@ -54,6 +54,8 @@ slider7:30<0,250,1>Gap allowed (ms)
 slider8:100<100,200,25>-Text size (%)
 slider9:0<0,19,1{Midnight Yellow,Violet Lime,Crimson Night,Obsidian,Silver Lagoon,Cobalt Flare,Emerald Glow,Ember Gold,Frostbite,Copper Tide,Plum Gold,Pebble Lemon,Graphite Tangerine,Gunmetal Blue,Slate Mint,Ink Azure,Chalk Apricot,Concrete Green,Steel Turquoise,Linen Meadow}>-Theme
 slider10:0<0,1,1{On,Off}>-Fades
+slider11:0<0,127,1>Lowest note (C4 is 60)
+slider12:127<0,127,1>Highest note (C4 is 60)
 
 @init
 gfx_ext_retina = 1;
@@ -117,7 +119,7 @@ hw = 0; linew = 0;
 tune = 1;
 v_active = 0; v_w = 0; g_cur = 1; v_top = 0;
 tap_rd = 0; source = 0; direct_seen = 0;
-n_joined = 0; n_chord = 0; n_leap = 0; n_repeat = 0; n_short = 0;
+n_joined = 0; n_chord = 0; n_leap = 0; n_repeat = 0; n_short = 0; n_range = 0;
 
 function midiperiod(n) ( srate / (440 * 2 ^ ((n - 69) / 12)) );
 
@@ -303,7 +305,9 @@ function alloff(t) local(n) (
 
 function handle(t, m1, m2, m3) local(st) (
   st = m1 & 240;
-  st == 144 && m3 > 0 ? noteon(m2, m3, t)
+  // a note outside the playable range is a keyswitch, not music: it takes no
+  // part in the line at all, held or not
+  st == 144 && m3 > 0 ? ( m2 >= rangelo && m2 <= rangehi ? noteon(m2, m3, t) : n_range += 1; )
   : st == 128 || st == 144 ? noteoff(m2, t)
   : st == 176 && (m2 == 120 || m2 == 123) ? alloff(t);
 );
@@ -839,6 +843,11 @@ function u_wrap(s, col, x, y, wmax) local(i, n, cw, lw, lhh) (
   y;
 );
 
+// A note's name, C4 being 60. C, C#, D ... as the letters of one string.
+function u_note(s, n) local(k, i) (
+  k = "CCDDEFFGGAAB"; i = floor(n) % 12;
+  sprintf(s, "%c%s%d", str_getchar(k, i), i == 1 || i == 3 || i == 6 || i == 8 || i == 10 ? "#" : "", floor(n / 12) - 1);
+);
 function u_ny(n) ( u_ry + u_rh - (n - u_lo + 0.5) * u_rh / (u_hi - u_lo + 1) );
 function u_tx(t) ( u_rx + (t - u_t0) / u_span * u_rw );
 function u_size(v) ( slider8 = max(100, min(200, v)); sliderchange(slider8); );
@@ -851,6 +860,7 @@ diplin = 1 - 10 ^ (-slider4 / 20);
 cut = slider5 > 0 ? 1 - 10 ^ (-slider5 / 20) : 0;
 maxleap = slider6;
 gap = slider7 / 1000 * srate;
+rangelo = min(slider11, slider12); rangehi = max(slider11, slider12);
 
 @block
 // Notes: from Legato Creator MIDI on this track if it is there, else from
@@ -1059,7 +1069,7 @@ u_mw >= 0.6 * (gfx_w - 2 * u_pad) ? (
 );
 
 // What was done since playback started.
-u_left = n_chord + n_leap + n_repeat + n_short;
+u_left = n_chord + n_leap + n_repeat + n_short + n_range;
 sprintf(#u_done, "Joined %d %s.", n_joined, n_joined == 1 ? "note" : "notes");
 u_left > 0 ? (
   sprintf(#u_more, " Left %d alone:", u_left); strcat(#u_done, #u_more);
@@ -1067,7 +1077,8 @@ u_left > 0 ? (
   n_chord ? ( sprintf(#u_more, " %d in chords", n_chord); strcat(#u_done, #u_more); u_sep = 1; );
   n_leap ? ( sprintf(#u_more, "%s %d %s over %d semitones", u_sep ? "," : "", n_leap, n_leap == 1 ? "leap" : "leaps", maxleap); strcat(#u_done, #u_more); u_sep = 1; );
   n_repeat ? ( sprintf(#u_more, "%s %d repeated", u_sep ? "," : "", n_repeat); strcat(#u_done, #u_more); u_sep = 1; );
-  n_short ? ( sprintf(#u_more, "%s %d after a note too short to copy", u_sep ? "," : "", n_short); strcat(#u_done, #u_more); );
+  n_short ? ( sprintf(#u_more, "%s %d after a note too short to copy", u_sep ? "," : "", n_short); strcat(#u_done, #u_more); u_sep = 1; );
+  n_range ? ( u_note(#u_n1, rangelo); u_note(#u_n2, rangehi); sprintf(#u_more, "%s %d outside %s to %s", u_sep ? "," : "", n_range, #u_n1, #u_n2); strcat(#u_done, #u_more); );
   strcat(#u_done, ".");
 );
 // In a window too short for the details, the totals alone.

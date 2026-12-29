@@ -42,7 +42,7 @@ def col(parts):
     return tuple(int(round(float(v) * 255)) for v in parts[:3])
 
 
-def frames(notes=None, shots=(), tap=True, setup=()):
+def frames(notes=None, shots=(), tap=True, setup=(), sliders=None):
     """Run the notes, then draw a frame for each shot. A shot is a list of
     host commands to run after the audio, ending in a frame. Returns a list of
     frames: each {'w','h','items':[...], 'clear': rgb}, plus the dumps."""
@@ -55,7 +55,7 @@ def frames(notes=None, shots=(), tap=True, setup=()):
         for shot in shots:
             after.extend(shot)
         after += ["dump FX slider8"]
-        y, dumps, out, _ = lc.run(x, notes, SR, tap=tap, extra_after=after)
+        y, dumps, out, _ = lc.run(x, notes, SR, tap=tap, extra_after=after, sliders=sliders)
         result = []
         cur = None
         with open(log) as f:
@@ -127,10 +127,11 @@ for line in out.splitlines():
     head = p[0].split()
     sl[int(head[1])] = {"hidden": head[6] == "1", "label": p[1], "values": p[2:]}
 want = {1: "Transition time (ms)", 2: "Style", 3: "Attack hide (ms)", 4: "Loudness dip (dB)",
-        5: "Old note cut (dB)", 6: "Largest leap (semitones)", 7: "Gap allowed (ms)", 8: "Text size (%)", 9: "Theme", 10: "Fades"}
+        5: "Old note cut (dB)", 6: "Largest leap (semitones)", 7: "Gap allowed (ms)", 8: "Text size (%)", 9: "Theme", 10: "Fades",
+        11: "Lowest note (C4 is 60)", 12: "Highest note (C4 is 60)"}
 S.check({k: v["label"] for k, v in sl.items()} == want, "the sliders and their labels, in sentence case")
 S.check(sl[2]["values"] == ["Legato", "Slide", "By Velocity"], "Style's values in title style")
-S.check(all(sl[k]["hidden"] for k in (8, 9, 10)) and not any(sl[k]["hidden"] for k in range(1, 8)),
+S.check(all(sl[k]["hidden"] for k in (8, 9, 10)) and not any(sl[k]["hidden"] for k in (*range(1, 8), 11, 12)),
         "Text size and the look are kept out of the sliders (the window has Options); the rest are REAPER's own sliders")
 
 # ---- every size: words 7:1, 13 points grown, 28-point button, nothing off the edge --
@@ -181,6 +182,14 @@ S.check(any(t[4].startswith("Joined 1. Left") for t in tb), "  - they shrink to 
 full = " ".join(t[4] for t in texts(frb[1]) if t[3] == TEXT)
 S.check("Joined 1 note. Left 4 alone: 1 in chords, 2 leaps over 12 semitones, 1 repeated." in full,
         "640x300 at 100%: the same counts in full, in words")
+
+for lo, hi, words in ((36, 96, "C2 to C7"), (54, 70, "F#3 to A#4"), (40, 127, "E2 to G9")):
+    frk, _ = frames(notes=[(0.2, 2.6, 24, 100), (0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)], shots=[[frame(640, 300)]],
+                    sliders={11: lo, 12: hi})
+    said = " ".join(t[4] for t in texts(frk[0]) if t[4].startswith("Joined"))
+    S.check(said == "Joined 1 note. Left 1 alone: 1 outside %s." % words, "a keyswitch is counted, with the range in note names (%s)" % said)
+    bars = [it for it in frk[0]["items"] if it[0] == "rect" and it[2] == 1 and it[3] == CONTROL and it[1][3] < 20]
+    S.check(len(bars) == 2, "  - and is not drawn among the notes")
 
 # The picture and the line that explains it give way first in a short window.
 fr = frs[-1]

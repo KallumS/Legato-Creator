@@ -15,7 +15,7 @@ ringing cut. I'm a musician, not a programmer, so please explain
 everything in musical terms (what I'll hear, which notes, how long, how
 loud), with numbers you've measured.
 
-Where we are: **version 1.4**. Kalibre's themes and what a click changes fading came in 1.1 (22 December 2026), and its twenty themes in 1.3 (28 December). 1.4 (29 December) fixed what an outside review found: long runs, wide leaps, late slides, chords and resets. It has been tested against a stand-in
+Where we are: **version 1.5**. Kalibre's themes and what a click changes fading came in 1.1 (22 December 2026), and its twenty themes in 1.3 (28 December). 1.4 (29 December) fixed what an outside review found: long runs, wide leaps, late slides, chords and resets. 1.5 (the same day) added the playable range, for keyswitches. It has been tested against a stand-in
 library in a test host built on REAPER's own EEL2 engine, but [say whether
 you have heard it in REAPER, and with which libraries].
 

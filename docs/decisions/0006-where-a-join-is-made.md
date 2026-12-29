@@ -23,3 +23,18 @@ Notes Off ends the line. MIDI channels are not told apart.
 All Notes Off and All Sound Off used to end the notes but not the line, so a
 note within *Gap allowed* of one was still joined. Now the next note is a
 first note, however soon it comes.
+
+## Since: a playable range (2026-12-29)
+
+A keyswitch was a note like any other: held, it made every note a chord;
+tapped anywhere near a join, it stopped it. *Lowest note* and *Highest note*
+now say what is music. A note outside them takes no part in the line, held or
+not, and the window counts it as outside the range.
+
+- They start wide open (0 to 127), so nothing changes until they are set. A
+  guess at where keyswitches sit would be wrong for some instrument: a double
+  bass plays where a violin library keeps its keyswitches.
+- Numbers on the sliders, with C4 given as 60, because libraries disagree on
+  what octave middle C is in. The window says the range in note names.
+- Not covered: keyswitches inside the playable range, or an articulation
+  chosen by MIDI channel or controller.
