@@ -17,3 +17,9 @@ A new note is joined to the one before when, as a legato patch would:
 Everything else is left as the instrument plays it, and counted in the
 window: in chords, a leap, repeated, after a note too short to copy. All
 Notes Off ends the line. MIDI channels are not told apart.
+
+## Since: a reset ends the phrase (2026-12-29)
+
+All Notes Off and All Sound Off used to end the notes but not the line, so a
+note within *Gap allowed* of one was still joined. Now the next note is a
+first note, however soon it comes.

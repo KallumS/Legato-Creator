@@ -46,7 +46,7 @@ with no legato:
 - **Before**: C4, then a second bow stroke starting D4 - a scratch, a swell
   - with C4's release ringing on under it for half a second.
 - **After**: C4 bends up into D4 over about 45 ms, the new pitch arriving
-  right on D4's note-on, a touch quieter in the middle of the change as a
+  within about 5 ms of D4's note-on, a touch quieter in the middle of the change as a
   real one is. D4's own scratch is gone (30 dB quieter, measured), and 100
   ms later D4's own sustain takes over, at D4's own loudness. C4's ringing
   under it is 23-24 dB quieter at its own harmonics; D4's are untouched.
@@ -55,21 +55,25 @@ A note is joined to the one before when it's a line, as a legato patch
 decides it: one note held (or just released - within *Gap allowed*), a
 different note, no more than an octave away. **Chords, notes struck
 together, repeated notes, leaps over the octave and notes after a rest are
-left exactly as the instrument plays them.** The window counts both.
+left as the instrument plays them.** The window counts both.
+
+"Struck together" means within 35 ms. A chord rolled more slowly than that
+looks like a line at its first note, and that note may be joined. All Notes
+Off and All Sound Off end the phrase: the next note starts a new one.
 
 Fast runs work: a run of eight 100 ms notes is joined all the way, every
-note in tune, every attack 26 dB or more quieter.
+note in tune, every attack 21 dB or more quieter.
 
 ## The settings
 
 | | |
 | --- | --- |
 | **Transition time** | How long a change of note takes, 20-250 ms. 90 ms is a natural finger change on strings; shorter for runs and woodwinds, longer for a lazier join. |
-| **Style** | **Legato** - the pitch changes in the middle of the transition, like a finger or a slur. **Slide** - it moves the whole way, two and a half times as long: an audible portamento. **By Velocity** - soft notes (under 64) slide; harder ones are quicker the harder you play, as in many libraries. |
+| **Style** | **Legato** - the pitch changes in the middle of the transition, like a finger or a slur. **Slide** - it moves the whole way, two and a half times as long: an audible portamento, settling on the new pitch about 25-40 ms after its note-on. A slide is at its longest, about 300 ms, from a Transition time of 123 ms up; a longer one could only arrive late. **By Velocity** - soft notes (under 64) slide; harder ones are quicker the harder you play, as in many libraries. |
 | **Attack hide** | How long the copy covers the new note before handing over to its own sound, 30-300 ms. Long enough to hide the library's attack: 100 ms suits most strings; longer for slow-swelling patches. |
 | **Loudness dip** | How much quieter the middle of a change is, 0-6 dB. |
 | **Old note cut** | How far the old note's ringing under the new one is taken down, 0-40 dB. 0 leaves the library's release as it is. |
-| **Largest leap** | The widest interval that's joined, 1-24 semitones. Wider leaps are left as separate notes. |
+| **Largest leap** | The widest interval that's joined, 1-24 semitones. Past an octave down, the join gets darker as well as lower. Wider leaps are left as separate notes. |
 | **Gap allowed** | How long after the last note ends a new note still counts as joined, 0-250 ms. Longer than that is a rest. |
 
 Every setting is a REAPER slider, so it can be automated - a passage of
@@ -135,9 +139,8 @@ Needs REAPER 6.74 or later (for `get_host_placement`, which lets the two
 plug-ins find each other by track).
 
 - **With ReaPack**: Extensions -> ReaPack -> Import repositories, paste
-  `https://raw.githubusercontent.com/KallumS/Legato-Creator/main/index.xml`,
-  then Browse packages, find Legato Creator and Install. That link only
-  works once this has been merged into the main branch.
+  `https://raw.githubusercontent.com/KallumS/Legato-Creator/HEAD/index.xml`,
+  then Browse packages, find Legato Creator and Install.
 - **By hand**: Options -> Show REAPER resource path in explorer/finder, go
   into `Effects/`, and put both files from this repository's `effects`
   folder there:
@@ -178,6 +181,6 @@ real plug-ins, and measures what comes out: the pitch path of each join,
 the attack, the loudness, the old note's harmonics, every slider doing what
 it says, which notes are joined and which aren't, MIDI passing through
 untouched, and the window - every word 7:1 on what's under it, nothing off
-the edge from 100% to 200%, the keys and the Options menu. 193 checks in
+the edge from 100% to 200%, the keys and the Options menu. 227 checks in
 all. Every test was proved by breaking the code on purpose and watching it
 fail (`tools/bite.sh`).

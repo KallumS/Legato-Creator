@@ -3,11 +3,10 @@
   ReaPack index for Legato Creator.
 
   Add this repository in REAPER with Extensions > ReaPack > Import repositories,
-  pasting the raw URL of this file on the default branch:
+  pasting the raw URL of this file (HEAD is the default branch, whatever it is
+  called):
 
-    https://raw.githubusercontent.com/KallumS/Legato-Creator/main/index.xml
-
-  That URL only resolves once this file is on the default branch.
+    https://raw.githubusercontent.com/KallumS/Legato-Creator/HEAD/index.xml
 
   Each <source> is pinned to a commit rather than a branch, so an installed
   version is the exact set of files that was tested and cannot change

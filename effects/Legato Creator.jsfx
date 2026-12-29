@@ -1,7 +1,7 @@
 desc:Legato Creator
 //tags: legato orchestral transitions sample library
 //author: Kallum Shah
-//version: 1.3
+//version: 1.4
 //
 // Joins the notes of a line the way a legato patch does, for an instrument
 // that has no legato of its own - using the instrument's own sound.
@@ -34,7 +34,9 @@ desc:Legato Creator
 //   HL, HR  raw input, 2^18 each, indexed by input sample
 //   PL, PR  the dry path after the old-note cut, 2^17 each
 //   FFTB    one FFT frame (complex, stereo packed as real + imaginary)
-//   WIN, GAIN, then the tables below.
+//   WIN, GAIN, then the tables below
+//   CL, CR  the piece of A the copy is made from, kept for as long as it sings,
+//           2^17 each, indexed by input sample like HL and HR
 
 options:gmem=LegatoCreator
 in_pin:left
@@ -63,9 +65,7 @@ PL = 2 * HN; PR = PL + PN;
 FFTB = 786432;            // 12 * 65536: an FFT must not cross a 65,536 boundary
 WIN = 851968;
 GAIN = WIN + 8192;
-GR = GAIN + 8192;          // grains: 16 x 8
-GRN = 16; GRF = 8;
-JN = GR + GRN * GRF;       // joins: 64 x 32
+JN = GAIN + 8192 + 128;    // joins: 64 x 32
 JRING = 64; JF = 32;
 SUP = JN + JRING * JF;     // old-note cuts: 8 x 8
 SUPN = 8; SUPF = 8;
@@ -74,7 +74,11 @@ HELD = LINE + 128;         // 128 note-on times, -1 when up
 HIS = HELD + 128;          // what was played, for the window: 64 x 8
 HISN = 64; HISF = 8;
 DIRECT = HIS + HISN * HISF; // direct MIDI this block: 256 x 4
-MEMEND = DIRECT + 1024;
+GR = DIRECT + 1024;        // grains: 40 x 8 (four octaves up needs 33 at once)
+GRN = 40; GRF = 8;
+CN = 131072; CMASK = CN - 1;
+CL = GR + GRN * GRF; CR = CL + CN;
+MEMEND = CR + CN;
 memset(0, 0, MEMEND);
 
 // Join fields
@@ -91,6 +95,8 @@ R_SHORT = 5; R_REST = 6;
 BIG = 2^52;
 LA = floor(0.25 * srate);
 chordwin = 0.035 * srate;
+// No join starts sounding until the wait for a chord is over.
+maxpre = min(0.9 * LA, LA - chordwin - 1);
 pdc_delay = LA; pdc_bot_ch = 0; pdc_top_ch = 2; pdc_midi = 0;
 
 FFTN = 2 ^ floor(log(srate * 0.0853) / log(2) + 0.5);
@@ -109,7 +115,7 @@ nin = 0;
 jw = 0; ja = 0; jb = 0; jp = 0;
 hw = 0; linew = 0;
 tune = 1;
-v_active = 0; v_w = 0; g_cur = 1;
+v_active = 0; v_w = 0; g_cur = 1; v_top = 0;
 tap_rd = 0; source = 0; direct_seen = 0;
 n_joined = 0; n_chord = 0; n_leap = 0; n_repeat = 0; n_short = 0;
 
@@ -238,11 +244,14 @@ function noteon(n, v, t) local(a, cand, iv, j, d, k, pre, h, reason, chord)
   h = hisadd(t, n, reason);
   reason == R_JOINED ? (
     style == 1 || (style == 2 && v < 64) ? (
-      d = min(2.5 * trans_t, 0.6 * srate); k = 1;
+      d = 2.5 * trans_t; k = 1;
     ) : (
       d = style == 2 ? trans_t * (1.6 - v / 127) : trans_t; k = 0.5;
     );
-    pre = min(0.7 * d, 0.9 * LA);
+    // 70% of it before the note. The look-ahead bounds that part, so it bounds
+    // the whole: a longer one would only arrive later, after the note.
+    d = min(d, maxpre / 0.7);
+    pre = 0.7 * d;
     j = JN + (jw % JRING) * JF;
     memset(j, 0, JF);
     j[J_TB] = t; j[J_A] = a; j[J_B] = n; j[J_VEL] = v;
@@ -288,6 +297,8 @@ function noteoff(n, t) local(j, i, h) (
 
 function alloff(t) local(n) (
   n = 0; loop(128, HELD[n] >= 0 ? noteoff(n, t); n += 1;);
+  // the phrase is over: nothing is joined to it, however soon it comes
+  line_note = -1; line_on = -BIG; line_off = -BIG;
 );
 
 function handle(t, m1, m2, m3) local(st) (
@@ -328,9 +339,10 @@ function analyse_a(j) local(lim, rs, pm, pa, s, r) (
   j[J_LEVA] = rms(HL, HR, HMASK, lim - floor(min(0.03 * srate, max(pa, lim - rs))), floor(min(0.03 * srate, max(pa, lim - rs))));
   j[J_TSFRESH] = max(j[J_TSRAW], rs + 2 * pa);
   j[J_TSFRESH] > j[J_TB] - 0.005 * srate ? j[J_REGION] = 0;
-  // the old-note cut for A, from B's start
+  // the old-note cut for A, from B's start (or, where frames are short, from
+  // when a chord is ruled out)
   s = SUP + (supw % SUPN) * SUPF;
-  s[0] = srate / pa; s[1] = j[J_TB]; s[2] = j; s[3] = 0;
+  s[0] = srate / pa; s[1] = j[J_TB] + max(0, chordwin - FFTN / 2); s[2] = j; s[3] = 0;
   j[J_SUP] = s;
   supw += 1;
   j[J_STATE] = j[J_CANCEL] ? 3 : 1;
@@ -444,15 +456,24 @@ function doframe(q0) local(qc, any, s, i, k, idx, w, f0, fb, binhz, nb, h, f, m,
 
 // ---- the copy of A that sings the join (the voice) ----
 
-function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, pout, steps) (
-  pout = v_pa / 2 ^ (v_sem / 12);
+// How far apart the copy's cycles are laid, and how much each is stretched, at
+// v_sem semitones from A. A piece is two of A's cycles long, so more than an
+// octave down the pieces would no longer meet and the copy would fall silent
+// between them: from there on each is stretched just enough to reach the next.
+function spacing(sem) (
+  v_pout = v_pa / 2 ^ (sem / 12);
+  v_str = max(1, v_pout / (2 * v_pa));
+);
+
+function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, steps) (
+  spacing(v_sem);
   hg = v_pa;                      // two of A's cycles, whatever the new spacing
   lo = v_rs + hg; hi = v_lim - hg;
   // where in A to take this cycle from: in step with the music while A
   // lasts, then back and forth over its last 80 ms
   v_epoch <= hi && !v_frozen ? tgt = v_epoch : (
     !v_frozen ? ( v_frozen = 1; v_ping = hi; v_dir = -1; );
-    v_ping += v_dir * pout;
+    v_ping += v_dir * v_pout;
     v_ping < max(lo, hi - 0.08 * srate) ? ( v_ping = max(lo, hi - 0.08 * srate); v_dir = 1; );
     v_ping > hi ? ( v_ping = hi; v_dir = -1; );
     tgt = v_ping;
@@ -469,24 +490,70 @@ function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, pout, steps) (
     g = GR + i * GRF;
     g[0] = 1;                       // in use
     g[1] = e - hg;                  // first source sample
-    g[2] = p - (v_epoch - hg);      // how far in we already are
-    g[3] = hg;
+    g[2] = p - (v_epoch - hg * v_str);  // how far in we already are
+    g[3] = hg * v_str;              // half its length, as laid down
+    g[4] = 1 / v_str;               // source samples per sample
+    v_top = max(v_top, i + 1);
   );
-  v_epoch += pout;
+  v_epoch += v_pout;
 );
 
-function voice_start(j, p, fresh) local(i) (
+// The power of the copy at v_sem = sem before any gain: one of its cycles,
+// built from one piece of A laid over itself at that spacing.
+function copypower(sem) local(e, n, m, u, w, a, b, sum, half, i) (
+  spacing(sem);
+  e = v_lim - 2 * v_pa - 2;
+  half = v_pa * v_str;
+  n = max(8, floor(v_pout + 0.5));
+  sum = 0; i = 0;
+  loop(n,
+    a = 0; b = 0;
+    u = i * v_pout / n - v_pout * floor(half / v_pout);
+    while (u < half) (
+      u > -half ? (
+        w = 0.5 + 0.5 * cos($pi * u / half);
+        m = e + u / v_str;
+        a += w * hread(CL, CMASK, m); b += w * hread(CR, CMASK, m);
+      );
+      u += v_pout;
+    );
+    sum += a * a + b * b;
+    i += 1;
+  );
+  sum / n;
+);
+
+// The gain that keeps the copy as loud at `sem` as it is at A's own pitch.
+// Measured, not worked out: how the cycles add up when laid closer or further
+// apart depends on the instrument's tone and on the note.
+function copylevel(sem) local(q) (
+  q = copypower(sem);
+  q > 0 && v_pow0 > 0 ? max(0.1, min(16, sqrt(v_pow0 / q))) : 1;
+);
+
+function voice_start(j, p, fresh) local(i, n) (
   fresh ? (
     i = 0; loop(GRN, (GR + i * GRF)[0] = 0; i += 1;);
+    v_top = 0;
     v_pa = j[J_PA]; v_rs = j[J_RS]; v_lim = j[J_LIM];
+    // Keep the piece of A this copy can use. HL and HR are written over after
+    // a few seconds, and a run carries on from one piece for as long as it lasts.
+    i = floor(min(p, v_lim - 0.08 * srate) - 3 * v_pa) - 4;
+    n = min(CN, ceil(v_lim) + 4 - i);
+    loop(n,
+      CL[i & CMASK] = HL[i & HMASK]; CR[i & CMASK] = HR[i & HMASK];
+      i += 1;
+    );
     v_srcnote = j[J_A]; v_leva = max(j[J_LEVA], 0.000001);
     v_sem = 0; v_src = p; v_epoch = p; v_frozen = 0; g_cur = 1;
+    v_pow0 = copypower(0); v_lev = 1;
     grain_spawn(p);
   );
   v_active = 1;
   v_j = j;
   v_semfrom = v_sem;
   v_gfrom = g_cur;
+  v_levfrom = v_lev; v_levsem = BIG;
   j[J_STATE] = 2;
   (j[J_HIS])[3] = R_JOINED;
   (j[J_HIS])[4] = p;
@@ -868,10 +935,12 @@ v_active || v_w > 0 ? (
   // the pitch and loudness the join is heading for
   v_semto = j[J_PB] > 0 ? 12 * log(v_pa / j[J_PB]) / log(2) : j[J_B] - v_srcnote;
   v_gto = j[J_LEVB] > 0 ? max(0.25, min(4, j[J_LEVB] / v_leva)) : (v_gfrom);
+  v_semto != v_levsem ? ( v_levsem = v_semto; v_levto = copylevel(v_semto); );
   x = max(0, min(1, (p - j[J_TSRAW]) / j[J_D]));
   y = max(0, min(1, (x - 0.5) / j[J_K] + 0.5));
   c = 0.5 - 0.5 * cos($pi * y);
   v_sem = v_semfrom + (v_semto - v_semfrom) * c;
+  v_lev = v_levfrom * (v_levto / v_levfrom) ^ c;
   gt = (v_gfrom + (v_gto - v_gfrom) * c) * (1 - diplin * sin($pi * x));
   g_cur += (gt - g_cur) * 0.002 * 48000 / srate;
   vend = min(j[J_TEND], j[J_TBOFF]);
@@ -879,24 +948,25 @@ v_active || v_w > 0 ? (
   v_active ? v_w = min(1, v_w + 1 / (0.008 * srate))
            : v_w = max(0, v_w - 1 / (0.03 * srate));
   v_w > 0 ? (
-    while (p >= v_epoch - v_pa) ( grain_spawn(p); );
+    while (spacing(v_sem); p >= v_epoch - v_pa * v_str;) ( grain_spawn(p); );
     vl = 0; vr = 0; ws = 0;
     i = 0;
-    loop(GRN,
+    loop(v_top,
       g = GR + i * GRF;
       g[0] > 0 ? (
         w = 0.5 - 0.5 * cos($pi * g[2] / g[3]);
-        pos = g[1] + g[2];
-        vl += w * hread(HL, HMASK, pos);
-        vr += w * hread(HR, HMASK, pos);
+        pos = g[1] + g[2] * g[4];
+        vl += w * hread(CL, CMASK, pos);
+        vr += w * hread(CR, CMASK, pos);
         ws += w;
         g[2] += 1;
         g[2] >= 2 * g[3] ? g[0] = 0;
       );
       i += 1;
     );
-    // cycles laid closer overlap more: keep the loudness of A
-    ws = g_cur * 2 ^ (-v_sem / 12);
+    while (v_top > 0 && (GR + (v_top - 1) * GRF)[0] <= 0) ( v_top -= 1; );
+    // cycles laid closer or further apart add up differently: keep A's loudness
+    ws = g_cur * v_lev;
     vl *= ws; vr *= ws;
     v_active ? (
       a = v_w; b = 1 - v_w;                       // in: A and its copy agree

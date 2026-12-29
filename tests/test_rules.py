@@ -63,6 +63,23 @@ ev = [(0.5, 144, 60, 100), (1.0, 176, 123, 0), (1.5, 144, 62, 100), (2.5, 128, 6
 x = lc.render([(0.5, 1.0, 60, 100), (1.5, 2.5, 62, 100)], SR)
 y, d, _, _ = lc.run(x, ev, SR)
 S.check(says(d), "All Notes Off ends the line: the next note is not joined (%s)" % got(d))
+# Even within Gap allowed, and even when the note was lifted first.
+for cc, name in ((120, "All Sound Off"), (123, "All Notes Off")):
+    x = lc.render([(0.5, 1.48, 60, 100), (1.5, 2.5, 62, 100)], SR)
+    for lift in ([], [(1.47, 128, 60, 0)]):
+        ev = [(0.5, 144, 60, 100)] + lift + [(1.48, 176, cc, 0), (1.5, 144, 62, 100), (2.5, 128, 62, 0)]
+        _, d, _, _ = lc.run(x, ev, SR)
+        S.check(says(d), "%s 20 ms before a note%s: a new phrase, not joined (%s)" % (name, ", the last one lifted" if lift else "", got(d)))
+
+# The longest transitions wait to know it is not a chord before they start.
+for sr, late, sl in ((48000, 0.034, {1: 200, 2: 1}), (48000, 0.034, {1: 250}), (192000, 0.034, {1: 200, 2: 1})):
+    notes = [(0.5, 1.55, 60, 100), (1.5, 2.5, 64, 100), (1.5 + late, 2.5, 67, 100)]
+    x = lc.render(notes, sr)
+    y, d, _, _ = lc.run(x, notes, sr, sliders=sl)
+    y = lc.aligned(y, sr)
+    m = min(len(x), len(y)) - 10
+    S.check(says(d, chord=2) and np.max(np.abs(y[:m] - x[:m])) < 1e-6,
+            "%d Hz, %s: a chord spread over 34 ms is untouched from start to end (%s)" % (sr, sl, got(d)))
 
 # ---- where the notes come from ---------------------------------------------------
 d, _, _ = counts([A, B])

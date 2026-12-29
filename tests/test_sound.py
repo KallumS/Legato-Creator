@@ -219,4 +219,45 @@ S.check(all(abs(c) < 30 for c in off), "every note of the run is in tune in the 
 quiet = [lc.highband_db(x, SR, s, s + 0.04) - lc.highband_db(ya, SR, s, s + 0.04) for s, _, _, _ in run[1:]]
 S.check(min(quiet) >= 20, "every joined note's attack is 20 dB or more quieter (least %.0f dB)" % min(quiet))
 
+# ---- a long run: the copy must outlast the few seconds of sound kept --------------
+
+for sr in (48000, 96000):
+    trill = [(0.5 + 0.1 * i, 0.61 + 0.1 * i, 60 + 2 * (i % 2), 100) for i in range(72)]
+    x = lc.render(trill, sr)
+    y, d, _, _ = lc.run(x, trill, sr)
+    ya = lc.aligned(y, sr)
+    off = [abs(lc.cents(lc.pitch_at(ya, sr, s + 0.06, fmin=180, fmax=500), lc.hz(n))) for s, _, n, _ in trill]
+    S.check(d["n_joined"] == 71 and all(c < 30 for c in off),
+            "%d Hz: a 7-second trill stays in tune to its last note (worst %.0f cents)" % (sr, np.max(off)))
+
+# A scale over three octaves, up and down, is one copied line all the way.
+up = [48 + 12 * o + m for o in range(3) for m in (0, 2, 4, 5, 7, 9, 11)] + [84]
+for name, line in (("up", up), ("down", up[::-1])):
+    scale = [(0.5 + 0.1 * i, 0.61 + 0.1 * i, n, 100) for i, n in enumerate(line)]
+    x = lc.render(scale, SR)
+    ya = lc.aligned(lc.run(x, scale, SR)[0])
+    off = [abs(lc.cents(lc.pitch_at(ya, SR, s + 0.06, fmin=lc.hz(n) * 0.6, fmax=lc.hz(n) * 1.7), lc.hz(n))) for s, _, n, _ in scale]
+    S.check(all(c < 30 for c in off), "three octaves %s in 100 ms notes: in tune (worst %.0f cents)" % (name, np.max(off)))
+
+# ---- wide leaps: no holes in the sound, and as loud as the note they go to -----------
+
+for a, b in ((84, 60), (79, 60), (72, 48), (60, 36)):
+    _, ya, d = join(a, b, sliders={6: 24})
+    hole = np.mean(np.abs(ya[int(1.5 * SR):int(1.58 * SR), 0]) < 1e-5)
+    S.check(d["n_joined"] == 1 and hole < 0.03, "%d down to %d: no silence between the cycles (%.1f%% silent)" % (a, b, 100 * hole))
+
+for a in (60, 72):
+    for iv in (-24, -12, -7, -2, 2, 7, 12, 24):
+        x, ya, d = join(a, a + iv, sliders={3: 200, 4: 0, 6: 24}, vibrato_cents=0, b_end=2.9)
+        off = lc.rms_db(ya, SR, 1.58, 1.68) - lc.rms_db(x, SR, 2.2, 2.6)
+        S.check(abs(off) < 3.0, "%d to %d: the join is as loud as the note it goes to (%+.1f dB)" % (a, a + iv, off))
+
+# ---- the longest slides still arrive with the note -----------------------------------
+
+for ms in (90, 150, 250):
+    _, ya, _ = join(60, 64, sliders={1: ms, 2: 1}, b_end=3)
+    t_arr = arrival(path(ya, SR, 60, 64, 1.35, 2.0, 0.005), lc.hz(64), 1.4)
+    S.check(t_arr is not None and t_arr <= 1.55, "Slide, Transition time %d ms: arrives within 50 ms of the note-on (%s)"
+            % (ms, None if t_arr is None else "%+.0f ms" % ((t_arr - 1.5) * 1000)))
+
 sys.exit(S.done())
