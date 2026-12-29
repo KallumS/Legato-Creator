@@ -48,6 +48,11 @@
         <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/000d45e703f617efc7d47e41ffc1ccc7524ca76d/effects/Legato%20Creator.jsfx</source>
         <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/000d45e703f617efc7d47e41ffc1ccc7524ca76d/effects/Legato%20Creator%20MIDI.jsfx</source>
       </version>
+      <version name="1.5" author="kallums" time="2026-12-29T16:24:18Z">
+        <changelog><![CDATA[A playable range, for libraries with keyswitches. Set Lowest note and Highest note to the ends of your instrument's range (MIDI note numbers: C4 is 60, the key Kontakt calls C3), and notes outside it are no longer taken for music: they still switch the instrument's articulations, but the line is joined as if they were not there. Before, one keyswitch held under a line, or tapped near a join, stopped it. The window counts them. The range starts wide open, so nothing changes until you set it. Not yet heard in REAPER.]]></changelog>
+        <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/240311bb3e56aa3a42a9d490a500ec6d99b35dfc/effects/Legato%20Creator.jsfx</source>
+        <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/240311bb3e56aa3a42a9d490a500ec6d99b35dfc/effects/Legato%20Creator%20MIDI.jsfx</source>
+      </version>
     </reapack>
 
   </category>
