@@ -43,6 +43,11 @@
         <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/33545a021321621d32310d3c896ef478e125f0bf/effects/Legato%20Creator.jsfx</source>
         <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/33545a021321621d32310d3c896ef478e125f0bf/effects/Legato%20Creator%20MIDI.jsfx</source>
       </version>
+      <version name="1.4" author="kallums" time="2026-12-29T16:19:12Z">
+        <changelog><![CDATA[Long runs stay in tune to the last note: before, a trill or fast passage of more than about five seconds (under three at 96 kHz) drifted off pitch. Wide leaps down no longer have holes in the sound. Joins are as loud as the note they go to: going up they were too quiet, by 4 to 7 dB on a fifth and up to 20 dB over two octaves. Long slides arrive with the note, about 40 ms after its start at most, so a slide is now at its longest at about 300 ms. A chord spread over up to 35 ms is left alone even under the longest slides. All Notes Off and All Sound Off end the phrase, so the next note is never joined to the last. Measured on a stand-in library; not yet heard in REAPER.]]></changelog>
+        <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/000d45e703f617efc7d47e41ffc1ccc7524ca76d/effects/Legato%20Creator.jsfx</source>
+        <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/000d45e703f617efc7d47e41ffc1ccc7524ca76d/effects/Legato%20Creator%20MIDI.jsfx</source>
+      </version>
     </reapack>
 
   </category>
