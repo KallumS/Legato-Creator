@@ -5,9 +5,10 @@ without tool calls or their output.
     python3 tools/backup_chat.py ~/.claude/projects/<project>/<session>.jsonl \
         "docs/Legato Creator backup DDMMYY.odt"
 
-The transcript is the session's .jsonl under ~/.claude/projects/ (the
-newest one for this project is the current session)."""
-import json, sys, zipfile
+The transcript is the session's .jsonl under ~/.claude/projects/. The newest
+is not always this session's, when others are open on the same folder: read
+what comes out before committing it."""
+import json, re, sys, zipfile
 from xml.sax.saxutils import escape
 
 src, out = sys.argv[1], sys.argv[2]
@@ -23,7 +24,7 @@ for line in open(src):
     c = e["message"]["content"]
     texts = [c] if isinstance(c, str) else [b["text"] for b in c if b.get("type") == "text"]
     for s in texts:
-        s = s.strip()
+        s = re.sub(r"</?pasted_content[^>]*>\n?", "", s).strip()
         # system notices are not part of the conversation
         if (not s or s.startswith("<") or "worker process was restarted" in s
                 or s.startswith("You've hit your") or s == "[Request interrupted by user]"):

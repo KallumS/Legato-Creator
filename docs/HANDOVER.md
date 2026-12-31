@@ -15,7 +15,7 @@ ringing cut. I'm a musician, not a programmer, so please explain
 everything in musical terms (what I'll hear, which notes, how long, how
 loud), with numbers you've measured.
 
-Where we are: **version 1.5**. Kalibre's themes and what a click changes fading came in 1.1 (22 December 2026), and its twenty themes in 1.3 (28 December). 1.4 (29 December) fixed what an outside review found: long runs, wide leaps, late slides, chords and resets. 1.5 (the same day) added the playable range, for keyswitches. It has been tested against a stand-in
+Where we are: **version 1.5**. Kalibre's themes and what a click changes fading came in 1.1 (22 December 2026), and its twenty themes in 1.3 (28 December). 1.4 (29 December) fixed what an outside review found: long runs, wide leaps, late slides, chords and resets. 1.5 (the same day) added the playable range, for keyswitches. GitHub now runs the tests on every push. It has been tested against a stand-in
 library in a test host built on REAPER's own EEL2 engine, but [say whether
 you have heard it in REAPER, and with which libraries].
 
@@ -26,7 +26,8 @@ Before you change anything, please:
 2. Read `docs/LEGATO.md` before any change to how a join sounds.
 3. Skim `docs/decisions/README.md` and the latest session log in
    `docs/sessions/`. The whole first conversation is in
-   `docs/Legato Creator backup 021226.odt`, if you need what I actually said.
+   `docs/Legato Creator backup 021226.odt` (and the
+   review, 1.4 and 1.5 in `docs/Legato Creator backup 311226.odt`), if you need what I actually said.
 4. `pip install numpy` if needed, run `tools/test.sh` and confirm
    everything passes before you start.
 
