@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+import numpy as np
+
 import lc
 
 S = lc.Suite("window")
@@ -42,20 +44,21 @@ def col(parts):
     return tuple(int(round(float(v) * 255)) for v in parts[:3])
 
 
-def frames(notes=None, shots=(), tap=True, setup=(), sliders=None):
+def frames(notes=None, shots=(), tap=True, setup=(), sliders=None, events=(), hiss=0):
     """Run the notes, then draw a frame for each shot. A shot is a list of
     host commands to run after the audio, ending in a frame. Returns a list of
     frames: each {'w','h','items':[...], 'clear': rgb}, plus the dumps."""
     notes = notes if notes is not None else [(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100),
                                              (2.45, 3.0, 64, 100), (3.0, 3.5, 64, 100)]
     x = lc.render(notes or [(0.5, 1.0, 60, 100)], SR)
+    x = x + np.random.default_rng(9).standard_normal(x.shape).astype("float32") * hiss
     with tempfile.TemporaryDirectory() as d:
         log = os.path.join(d, "g.log")
         after = list(setup) + ["gfxlog %s" % log]
         for shot in shots:
             after.extend(shot)
         after += ["dump FX slider8"]
-        y, dumps, out, _ = lc.run(x, notes, SR, tap=tap, extra_after=after, sliders=sliders)
+        y, dumps, out, _ = lc.run(x, [*notes, *events], SR, tap=tap, extra_after=after, sliders=sliders)
         result = []
         cur = None
         with open(log) as f:
@@ -128,10 +131,14 @@ for line in out.splitlines():
     sl[int(head[1])] = {"hidden": head[6] == "1", "label": p[1], "values": p[2:]}
 want = {1: "Transition time (ms)", 2: "Style", 3: "Attack hide (ms)", 4: "Loudness dip (dB)",
         5: "Old note cut (dB)", 6: "Largest leap (semitones)", 7: "Gap allowed (ms)", 8: "Text size (%)", 9: "Theme", 10: "Fades",
-        11: "Lowest note (C4 is 60)", 12: "Highest note (C4 is 60)"}
+        11: "Lowest note (C4 is 60)", 12: "Highest note (C4 is 60)",
+        13: "Legato strength (%)", 14: "Tone from the new note (%)", 15: "Unclear or fading sound", 16: "MIDI channel",
+        17: "Legato switch CC (-1 is none)", 18: "Key for the library's own legato (-1 is none)"}
 S.check({k: v["label"] for k, v in sl.items()} == want, "the sliders and their labels, in sentence case")
 S.check(sl[2]["values"] == ["Legato", "Slide", "By Velocity"], "Style's values in title style")
-S.check(all(sl[k]["hidden"] for k in (8, 9, 10)) and not any(sl[k]["hidden"] for k in (*range(1, 8), 11, 12)),
+S.check(sl[15]["values"] == ["Ease Off", "Join Anyway"] and sl[16]["values"] == ["All"] + [str(i) for i in range(1, 17)],
+        "and the new ones'")
+S.check(all(sl[k]["hidden"] for k in (8, 9, 10)) and not any(sl[k]["hidden"] for k in (*range(1, 8), *range(11, 19))),
         "Text size and the look are kept out of the sliders (the window has Options); the rest are REAPER's own sliders")
 
 # ---- every size: words 7:1, 13 points grown, 28-point button, nothing off the edge --
@@ -222,7 +229,8 @@ S.check(whole == "No notes are arriving. Put Legato Creator MIDI before your ins
 frs3, _ = frames(notes=[(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)], shots=[[frame(640, 300)]])
 S.check(any(t[4] == "Joined 1 note." for t in texts(frs3[0])), "one join reads “Joined 1 note.”")
 
-MENU = (">Text Size|!100%|125%|150%|<200%||>Theme|!Midnight Yellow|Violet Lime|Crimson Night|Obsidian|Silver Lagoon|"
+KINDS = "|>Start From|Solo Strings|String Ensemble|Woodwinds|Brass|Choir|<!As It Comes"
+MENU = (">Text Size|!100%|125%|150%|<200%" + KINDS + "||>Theme|!Midnight Yellow|Violet Lime|Crimson Night|Obsidian|Silver Lagoon|"
         "Cobalt Flare|Emerald Glow|Ember Gold|Frostbite|Copper Tide|Plum Gold|"
         "Pebble Lemon|Graphite Tangerine|Gunmetal Blue|Slate Mint|Ink Azure|"
         "Chalk Apricot|Concrete Green|Steel Turquoise|<Linen Meadow|!Fades")
@@ -249,6 +257,48 @@ b, _ = button(frs[0])
 frs4, dumps = frames(shots=[["menu 2", frame(640, 300, 1, b[0] + 5, b[1] + 5, 1)]])
 S.check(frs4[0]["menus"] == [MENU] and dumps["slider8"] == 125, "a click on Options opens it too")
 
+# ---- Start From: settings for a kind of instrument --------------------------------
+KEYS = (1, 2, 3, 4, 5, 14)
+seen = {}
+for i, kind in enumerate(("Solo Strings", "String Ensemble", "Woodwinds", "Brass", "Choir", "As It Comes")):
+    frk, dumps = frames(shots=[["set FX 6 7", "set FX 13 80", "key 9", frame(640, 300)], ["key 13", "menu %d" % (5 + i), frame(640, 300)],
+                               ["key 13", "menu 0", frame(640, 300)]] + [["dump FX slider%d" % k] for k in (*KEYS, 6, 13)])
+    seen[kind] = tuple(dumps["slider%d" % k] for k in KEYS)
+    ticked = [m.strip("<") for m in frk[2]["menus"][0].split("|") if "!" in m and "100%" not in m]
+    S.check(ticked[0] == "!" + kind, "%s: chosen, and then ticked (%s)" % (kind, ticked[0]))
+    S.check(dumps["slider6"] == 7 and dumps["slider13"] == 80, "%s: the other settings are left as they were" % kind)
+S.check(seen["As It Comes"] == (90, 0, 100, 1.5, 24, 0), "As It Comes is the settings it comes with")
+S.check(len(set(seen.values())) == 6, "and each is different")
+S.check(seen["Woodwinds"][0] < seen["Brass"][0] < seen["Solo Strings"][0] < seen["String Ensemble"][0] < seen["Choir"][0],
+        "woodwinds change note fastest, then brass, solo strings, a section, a choir")
+frs4, _ = frames(sliders={3: 101}, shots=[["key 9", frame(640, 300)], ["key 13", "menu 0", frame(640, 300)]])
+S.check("!As" not in frs4[1]["menus"][0], "one setting changed by hand and none is ticked")
+frs4, dumps = frames(shots=[["key 9", frame(640, 300)], ["key 13", "menu 12", frame(640, 300)], ["dump FX slider9", "dump FX slider1"]])
+S.check(dumps["slider9"] == 1 and dumps["slider1"] == 90, "the themes still follow in the menu: Violet Lime sets the theme, and only that")
+
+# ---- what the window says when legato is off, or a join was held back ----------------
+P2 = [(0.5, 1.55, 60, 100), (1.5, 2.5, 62, 100)]
+
+
+def said(notes, sliders, events=()):
+    fr, _ = frames(notes=notes, sliders=sliders, events=events, shots=[[frame(640, 300)]])
+    return " ".join(t[4] for t in texts(fr[0]))
+
+
+w = said(P2, {13: 0})
+S.check("Legato is off: Legato strength is at 0%." in w and "Left 1 alone: 1 with legato off." in w, "strength 0%% is said (%s)" % w[:90])
+w = said(P2, {17: 64}, [(0.2, 176, 64, 0)])
+S.check("Legato is off. Send CC 64 at 64 or more to turn it on." in w, "switched off by the CC (%s)" % w[:90])
+w = said(P2, {11: 36, 18: 24}, [(0.2, 144, 24, 100), (0.3, 128, 24, 0)])
+S.check("Legato is off: C1 chose the library's own. Another keyswitch turns it on." in w and "outside" not in w,
+        "and by the library's own legato (%s)" % w[:110])
+w = said(P2, {17: 64}, [(0.2, 176, 64, 0), (0.3, 176, 64, 127)])
+S.check("Reading notes" in w and "off" not in w, "and when it is on again, nothing about it (%s)" % w)
+level = float(np.sqrt(np.mean(lc.render(P2, SR)[int(0.8 * SR):int(1.4 * SR)] ** 2)))
+for hiss, words in ((1, "Joined 1 note, 1 of them gently."), (3, "Joined 0 notes. Left 1 alone: 1 too unclear or fading to copy.")):
+    fr, _ = frames(notes=P2, hiss=hiss * level, shots=[[frame(640, 300)]])
+    w = " ".join(t[4] for t in texts(fr[0]))
+    S.check(words in w, "noise %d times the note: “%s” (%s)" % (hiss, words, w[:140]))
 # ---- Legato Creator MIDI's window ---------------------------------------------
 with tempfile.TemporaryDirectory() as d:
     cf = os.path.join(d, "c.txt")

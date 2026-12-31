@@ -123,7 +123,7 @@ def run(audio, notes=(), sr=48000, tap=True, midithru=False, sliders=None,
             cmd.append("watch %d %s" % (fxn, w))
         cmd.append("run")
         for v in ("pdc_delay", "n_joined", "n_chord", "n_leap", "n_repeat",
-                  "n_short", "n_range", "source", "tune"):
+                  "n_short", "n_range", "n_off", "n_unclear", "n_eased", "source", "tune"):
             cmd.append("dump %d %s" % (fxn, v))
         cmd.extend(a.replace("FX", str(fxn)) for a in extra_after)
         cf = os.path.join(d, "c.txt")

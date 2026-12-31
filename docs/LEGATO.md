@@ -139,6 +139,8 @@ do, in the library's own sound:
 | Plays a transition sample | Makes one: the end of the old note, cut into single cycles of its own waveform and laid back down closer together or further apart (pitch-synchronous overlap-add, TD-PSOLA - Moulines and Charpentier, 1990, from memory). The pitch glides along a curve; the tone colour stays the instrument's, because each cycle is the instrument's own. |
 | Fades from transition into the new sustain | The copy covers the new note's attack (*Attack hide*), then crossfades into the new note's own sustain, matched to its loudness and its exact pitch (both measured, so a library that is out of tune or plays an octave from the written note still lands right). |
 | Velocity picks slow or fast | *Style*: Legato (pitch changes in the middle of the transition), Slide (moves the whole way: portamento), By Velocity (soft notes slide, harder ones are quicker). |
+| Moves into the new note's tone | *Tone from the new note*: a copy of the new note's own sustain takes over from the old note's once the new pitch has arrived. |
+| Has settings for each instrument | *Start From*, in Options. |
 | Silences the old note | Cuts the old note's ringing at its own harmonics only, where the new note has none (*Old note cut*). |
 | A small dip in loudness at the change | *Loudness dip*. |
 | Negative delay to stay in time | Looks 250 ms ahead and reports it to REAPER, which plays the track that much early; the new pitch arrives on the note-on, as a well-timed library's does. |

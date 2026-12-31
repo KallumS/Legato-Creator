@@ -105,6 +105,58 @@ ev = [(0.2, 144, 24, 100), (0.5, 144, 60, 100), (1.5, 144, 62, 100), (1.55, 128,
 _, d, _, _ = lc.run(x, ev, SR, sliders=RANGE, midithru=True, midiout=True)
 S.check(d["_midi"] == d["_midi_in"], "keyswitches still go through to whatever comes next")
 
+# ---- switched on and off: MIDI channel, a CC, the library's own legato ----------------
+def on(ch, notes):
+    return [e for t0, t1, n, v in notes for e in ((t0, 144 + ch - 1, n, v), (t1, 128 + ch - 1, n, 0))]
+
+
+x = lc.render([A, B], SR)
+other = [(0.2, 2.6, 64, 100)]
+for ch, joined in ((0, 0), (2, 1), (3, 0)):
+    y, d, _, _ = lc.run(x, on(2, [A, B]) + on(5, other), SR, sliders={16: ch})
+    S.check(d["n_joined"] == joined, "the line on channel 2, a held note on 5, MIDI channel %s: joined %d" % (ch or "All", joined))
+    if joined:
+        S.check(np.max(np.abs(y - plain)) < 1e-6, "  - and it sounds just as it does alone")
+_, d, _, _ = lc.run(x, on(2, [A, B]) + [(1.49, 180, 123, 0)], SR, sliders={16: 2})
+S.check(says(d, joined=1), "All Notes Off on another channel does not end the line")
+
+for cc, first, joined in ((None, 0, 1), (64, 0, 0), (63, 0, 0), (0, 0, 0), (64, 64, 1), (64, 127, 1), (64, 63, 0)):
+    if cc is None:
+        ev, sl, what = [(0.3, 176, 68, 0)], {}, "no switch chosen, CC 68 at 0"
+    elif first == 0 and cc != 64:
+        ev, sl, what = [(0.3, 176, cc, 0)], {17: cc}, "CC %d at 0" % cc
+    else:
+        ev, sl, what = [(0.2, 176, cc, 0), (0.3, 176, cc, first)], {17: cc}, "CC %d at %d" % (cc, first)
+    for kw in ({}, {"tap": False, "midithru": True}):
+        y, d, _, _ = lc.run(x, [A, B] + ev, SR, sliders=sl, **kw)
+        S.check(d["n_joined"] == joined and d["n_off"] == 1 - joined, "%s: %s" % (what, "joined" if joined else "not joined"))
+    if not joined:
+        S.check(np.max(np.abs(lc.aligned(y)[:n] - x[:n])) < 1e-6, "  - and the sound is the instrument's own")
+_, d, _, _ = lc.run(x, [A, B, (0.3, 176, 20, 0)], SR, sliders={17: 21})
+S.check(says(d, joined=1), "another CC is not the switch")
+_, d, _, _ = lc.run(x, [A, B, (0.3, 180, 20, 0)], SR, sliders={17: 20, 16: 1})
+S.check(says(d, joined=1), "nor the same one on another channel")
+three = [A, (1.5, 2.55, 62, 100), (2.5, 3.2, 64, 100)]
+x3 = lc.render(three, SR)
+_, d, _, _ = lc.run(x3, three + [(0.3, 176, 20, 0), (2.0, 176, 20, 100)], SR, sliders={17: 20})
+S.check(d["n_joined"] == 1 and d["n_off"] == 1, "switched on in the middle of a line: joined from the next note")
+# A mod wheel moving 300 times after a note, in the same block, must not push the notes out.
+wheel = [(1.5001 + i * 1e-4, 176, 1, i % 60) for i in range(300)]
+_, d, _, _ = lc.run(x, [A, B] + wheel, SR, sliders={17: 20}, block=2048)
+S.check(says(d, joined=1), "a busy mod wheel does not lose the notes (%s)" % got(d))
+
+OWN = {11: 36, 12: 96, 18: 24}
+for keys, sl, joined, what in (([(0.2, 0.3, 24, 100)], OWN, 0, "the library's own legato chosen"),
+                               ([(0.2, 0.3, 24, 100), (0.35, 0.4, 25, 100)], OWN, 1, "then another keyswitch"),
+                               ([(0.2, 0.3, 25, 100)], OWN, 1, "only another keyswitch"),
+                               ([(0.2, 0.3, 24, 100)], {11: 36, 12: 96}, 1, "that key pressed, none set"),
+                               ([(0.2, 2.6, 40, 100)], {11: 36, 12: 96, 18: 40}, 0, "a key inside the range")):
+    y, d, _, _ = lc.run(x, [A, B] + keys, SR, sliders=sl)
+    S.check(d["n_joined"] == joined and d["n_off"] == 1 - joined and d["n_chord"] == 0,
+            "%s: %s (%s, off %d)" % (what, "joined" if joined else "left to the library", got(d), d["n_off"]))
+    if not joined:
+        S.check(np.max(np.abs(lc.aligned(y)[:n] - x[:n])) < 1e-6, "  - untouched")
+
 # ---- where the notes come from ---------------------------------------------------
 d, _, _ = counts([A, B])
 S.check(d["source"] == 1, "with Legato Creator MIDI before the instrument, reads its notes")

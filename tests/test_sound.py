@@ -105,7 +105,10 @@ for a, b in ((60, 62), (62, 60), (60, 61), (60, 67), (67, 60), (60, 72), (72, 60
     t_arr = arrival(p, lc.hz(b), 1.35)
     S.check(d["n_joined"] == 1 and t_arr is not None and t_arr <= 1.54,
             "%d to %d: joined, and arrives on time (%s)" % (a, b, None if t_arr is None else "%+.0f ms" % ((t_arr - 1.5) * 1000)))
-    S.check(sum(1 for t, f in p if f == 0) <= 3, "%d to %d: stays pitched through the join" % (a, b))
+    # (a window short enough to follow the glide, on low notes too)
+    lo = lc.hz(min(a, b)) * 0.85
+    lost = sum(lc.pitch_at(ya, SR, t, fmin=lo, fmax=lc.hz(max(a, b)) * 1.6, win=max(0.012, 1.3 / lo)) == 0 for t in np.arange(1.3, 1.75, 0.01))
+    S.check(lost <= 2, "%d to %d: stays pitched through the join" % (a, b))
 
 # An instrument that sounds an octave from the written note (a double bass
 # below, a piccolo above): the join still lands on the note you hear.
@@ -250,7 +253,7 @@ for a in (60, 72):
     for iv in (-24, -12, -7, -2, 2, 7, 12, 24):
         x, ya, d = join(a, a + iv, sliders={3: 200, 4: 0, 6: 24}, vibrato_cents=0, b_end=2.9)
         off = lc.rms_db(ya, SR, 1.58, 1.68) - lc.rms_db(x, SR, 2.2, 2.6)
-        S.check(abs(off) < 3.0, "%d to %d: the join is as loud as the note it goes to (%+.1f dB)" % (a, a + iv, off))
+        S.check(abs(off) < 1.5, "%d to %d: the join is as loud as the note it goes to (%+.1f dB)" % (a, a + iv, off))
 
 # ---- the longest slides still arrive with the note -----------------------------------
 

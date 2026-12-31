@@ -1,7 +1,7 @@
 desc:Legato Creator MIDI
 //tags: MIDI legato orchestral
 //author: Kallum Shah
-//version: 1.5
+//version: 1.6
 //
 // Put this BEFORE your instrument, and Legato Creator AFTER it, on the same
 // track. This one passes everything through untouched and tells Legato
@@ -14,6 +14,7 @@ desc:Legato Creator MIDI
 //   [0] block count (goes up every block: Legato Creator knows this is here)
 //   [1] events written, ever       [2] (spare)       [3] samples this block
 //   [4] the theme Legato Creator is shown in
+//   [5] legato switched off by this CC, + 1    [6] by this keyswitch, + 1
 //   [16 + 5 * (n % 64)] event n: block count, offset, status, data 1, data 2
 
 options:gmem=LegatoCreator
@@ -182,6 +183,7 @@ function kt_begin() ( kt_pick(kt_host ? 0 : (gmem[base + 4] > KT_THEMES - 0.5 ? 
 // ==== end of the look ====
 SLOT = 512;
 RING = 64;
+CCS = 0; memset(CCS, 0, 2048);   // each channel's controllers: 1 off, 2 on, 0 not heard yet
 
 function slotbase() local(track, pos, flags) (
   track = get_host_placement(pos, flags);
@@ -198,7 +200,15 @@ gmem[base + 3] = samplesblock;
 while (midirecv(ofs, m1, m2, m3)) (
   midisend(ofs, m1, m2, m3);
   st = m1 & 240;
-  (st == 144 || st == 128 || (st == 176 && (m2 == 120 || m2 == 123))) ? (
+  // Of the other controllers only what matters to a switch: whether each is
+  // on (64 or more), the first time it is heard and when that changes. A
+  // moving mod wheel would push the notes out of the ring.
+  news = 0;
+  st == 176 && m2 < 120 ? (
+    c = CCS + (m1 & 15) * 128 + m2; v = m3 < 64 ? 1 : 2;
+    c[0] != v ? ( c[0] = v; news = 1; );
+  );
+  (st == 144 || st == 128 || news || (st == 176 && (m2 == 120 || m2 == 123))) ? (
     w = gmem[base + 1];
     e = base + 16 + (w % RING) * 5;
     gmem[e] = serial;

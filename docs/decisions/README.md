@@ -17,3 +17,4 @@ note pointing at the one that replaced it.
 | [0008](0008-tests-run-the-real-jsfx.md) | The tests run the real JSFX, on EEL2, against a stand-in library |
 | [0009](0009-the-window-in-eleven-themes.md) | The window in eleven themes, and what changes fades |
 | [0010](0010-the-copy-keeps-its-sound-and-its-loudness.md) | The copy keeps its own sound, meets at every spacing, and measures its loudness |
+| [0011](0011-how-much-of-a-join-and-of-whose-sound.md) | How much of a join is made, and of whose sound: strength, tone, unclear sound, starting points, switches |

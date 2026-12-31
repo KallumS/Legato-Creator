@@ -38,3 +38,10 @@ not, and the window counts it as outside the range.
   what octave middle C is in. The window says the range in note names.
 - Not covered: keyswitches inside the playable range, or an articulation
   chosen by MIDI channel or controller.
+
+## Since: channel, controller, the library's own legato (2026-12-31)
+
+The last two gaps above are closed by 0011: one MIDI channel can be chosen, a
+controller can switch joining off, and so can the keyswitch that chooses the
+library's own legato - which may sit inside the range. A note played while it is
+off is counted as "with legato off", and the line goes on from it.

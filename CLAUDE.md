@@ -22,7 +22,7 @@ release. When in doubt, do what Good Idea does.
 | `tools/host/` | `jsfxhost`: runs the JSFX outside REAPER on WDL's EEL2. Its README lists the commands. |
 | `tests/lc.py` | The stand-in library, the host runner, the measurements. |
 | `tests/test_*.py` | The suites (below). |
-| `tools/test.sh` | Builds the host if needed, runs every suite. |
+| `tools/test.sh` | Builds the host if needed, runs every suite, side by side. |
 | `tools/bite.sh` | Breaks the JSFX on purpose in a copy and runs a suite: proves a test bites. |
 | `docs/decisions/` | Why things are the way they are, one file per decision. |
 | `docs/sessions/` | What happened in a session, written at the end of it. |
@@ -50,7 +50,9 @@ what you hear at any moment is input time `p = nin - LA`, `LA` = 250 ms
    *Largest leap*, not within `chordwin` (35 ms) of the note before - which also
    takes back a join into that note (`J_CANCEL`). `alloff` ends the line.
    A note outside `rangelo` .. `rangehi` never reaches `noteon` (`handle`): only
-   `n_range` knows of it. A join record (`JN`,
+   `n_range` knows of it. `legatooff` (strength 0, the switch CC, the library's own
+   legato key) makes it `R_OFF`; the last two live in `gmem` `[5]` and `[6]`, as
+   `@init` runs again when playback starts. A join record (`JN`,
    fields `J_…`) gets its transition `D` and curve `K` from Style, and
    `J_TSRAW` = note-on - 0.7 D. That part is at most `maxpre` (215 ms: the
    look-ahead less the wait for a chord), and D is shortened to fit. Everything noted in the history (`HIS`) for
@@ -61,6 +63,11 @@ what you hear at any moment is input time `p = nin - LA`, `LA` = 250 ms
    `J_PA` (`findperiod`, [0002](docs/decisions/0002-notes-from-the-midi-sound-from-the-audio.md));
    its loudness; `J_TSFRESH` (no earlier than two cycles into the region);
    `J_REGION` false when there is too little; an old-note cut (`SUP`).
+   `fitness` says how fit it is to be copied (`J_FIT`: how well it repeats, how
+   fast it fades), taken from the join before if the copy will still be sounding
+   (`carries`). `J_AMT` = Legato strength x that; `setamount` shortens the glide
+   by it; too little and it is `R_UNCLEAR`
+   ([0011](docs/decisions/0011-how-much-of-a-join-and-of-whose-sound.md)).
 4. **The new note measured** (`analyse_b`, once its sustain has passed
    through the cut, `bdue`): its period `J_PB` and loudness `J_LEVB` -
    unless the next note came first.
@@ -71,13 +78,16 @@ what you hear at any moment is input time `p = nin - LA`, `LA` = 250 ms
    (`R_SHORT`). `grain_spawn` lays a piece two cycles long (`hg = v_pa`)
    every output cycle (`v_pout`), stretched (`v_str`) past an octave down so
    the pieces still meet, its source a whole number of
-   cycles from the last (`v_src`), following the music (`v_epoch`) until the
+   cycles from the last (`v_src`, begun at the strongest part of the cycle: `centre`), following the music (`v_epoch`) until the
    region ends, then back and forth over its last 80 ms (`v_ping`). Pitch
    `v_sem` and loudness `g_cur` follow the curve; output scaled by
    `v_lev`, the gain `copylevel` measures for the pitch it is going to. It
    reads `CL`/`CR`, A's sound kept by `voice_start`, never the live ring
    ([0010](docs/decisions/0010-the-copy-keeps-its-sound-and-its-loudness.md)). In: linear 8 ms (the copy is the same
    sound); out: equal-power 30 ms at `min(J_TEND, J_TBOFF)`.
+   Made in part, B's own sound is let in from its note-on (`v_dry`).
+   *Tone from the new note*: pieces of B's sustain, from `PL`/`PR` (`g[5]`), laid
+   at the same moments (`tone_grain`), lined up with A's by `tone_fit`.
 6. **The dry path** (`doframe`, [0005](docs/decisions/0005-the-old-notes-ringing-is-cut-at-its-harmonics.md)):
    every `HOP` samples a frame of `FFTN` (~85 ms) from `HL`/`HR` into
    `PL`/`PR` - windowed overlap-add only, unless an old-note cut is active,
@@ -141,8 +151,9 @@ LC_SAY=1 python3 tests/test_sound.py     # every check, passing ones too
 | | |
 | --- | --- |
 | `test_sound.py` | What you hear. The delay reported and nothing changed with no notes, at 44.1/48/96 kHz (sample for sample); one join measured end to end (the old note untouched before it, pitch from C4, arriving on D4's note-on, only rising, always pitched, the attack 20 dB or more quieter, no loudness step over 2 dB, smoother than the overlap, the old note's harmonics 15 dB or more down, the new note's untouched, the instrument's own sound once the old note has died, its stereo kept); eleven intervals up and down from C2 to G6; instruments sounding an octave away (and the cycle read as the one heard) and a library 50 cents flat; every slider (Style, By Velocity, Transition time, Attack hide - when the new note's own sound is back, exactly - Loudness dip, Old note cut); soft into loud; a note lifted early (the instrument's own release 35 ms later, exactly); a run of eight; a 7-second trill at 48 and 96 kHz and three octaves up and down, in tune throughout; wide leaps down without silence; the join as loud as the new note at eight intervals from two notes; the longest slides arriving within 50 ms. |
-| `test_rules.py` | Where a join is made: overlap, gaps either side of Gap allowed, chords, a note into a chord (taken back), leaps either side of Largest leap, repeats, a note too short to copy, All Notes Off and All Sound Off (also within Gap allowed), keyswitches outside the playable range (the line sample for sample as without them), a chord spread over 34 ms under the longest transitions; where notes come from (Legato Creator MIDI, MIDI through the instrument, both, neither, another track, the master); block sizes; the same sound from either source; every MIDI event out unchanged. |
-| `test_window.py` | The sliders' words; at nine sizes (100-200%, Retina, narrow, short, and 400x300 at 200%): 13-point text scaled, 7:1, nothing off the edge or under the button, the button's size, the message first and never squeezed into more than three lines; the longest counts shrinking to the totals in the smallest window; the picture and legend giving way; colours keeping their meanings; the warning; the counts in words; Cmd+= / - / 0, Tab, Return, Esc, the menu, a click; Legato Creator MIDI's window. |
+| `test_rules.py` | Where a join is made: overlap, gaps either side of Gap allowed, chords, a note into a chord (taken back), leaps either side of Largest leap, repeats, a note too short to copy, All Notes Off and All Sound Off (also within Gap allowed), keyswitches outside the playable range (the line sample for sample as without them), a chord spread over 34 ms under the longest transitions; MIDI channel, the switch CC and the library's own legato key, a mod wheel that must not lose notes; where notes come from (Legato Creator MIDI, MIDI through the instrument, both, neither, another track, the master); block sizes; the same sound from either source; every MIDI event out unchanged. |
+| `test_shape.py` | Legato strength (attack, ringing, glide and dip each following it, 0% sample for sample, a run at half); Tone from the new note (three pairs where the new note is brighter or darker, the glide before the note unchanged, runs in tune); unclear and fading sound left alone, and sections, halls, wide vibrato and a diminuendo joined in full. |
+| `test_window.py` | The sliders' words; Start From's six; what is said when legato is off; at nine sizes (100-200%, Retina, narrow, short, and 400x300 at 200%): 13-point text scaled, 7:1, nothing off the edge or under the button, the button's size, the message first and never squeezed into more than three lines; the longest counts shrinking to the totals in the smallest window; the picture and legend giving way; colours keeping their meanings; the warning; the counts in words; Cmd+= / - / 0, Tab, Return, Esc, the menu, a click; Legato Creator MIDI's window. |
 
 The stand-in library (`lc.render`): each note its own voice - additive
 harmonics through fixed body resonances (450, 1100, 2600 Hz), 8-cent
@@ -212,7 +223,7 @@ library - the user's ears are the test that matters; the window is
 invisible to screen readers (the sliders are not); notes found from the
 audio alone, without MIDI (0002); a transition noise (bow grind, brass
 blip) taken from the library's own attacks; per-channel lines (divisi on
-one track); a library whose legato should be kept on some notes; the old
+one track); Start From's numbers, chosen without listening; the old
 note's fundamental on semitone steps.
 
 ## Themes and fades

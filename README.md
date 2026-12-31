@@ -64,6 +64,9 @@ Off and All Sound Off end the phrase: the next note starts a new one.
 Fast runs work: a run of eight 100 ms notes is joined all the way, every
 note in tune, every attack 21 dB or more quieter.
 
+A join sounds the same whenever it falls, and is as loud as the note it goes
+to: within 1 dB, at every interval measured, up to two octaves.
+
 ## The settings
 
 | | |
@@ -76,6 +79,12 @@ note in tune, every attack 21 dB or more quieter.
 | **Largest leap** | The widest interval that's joined, 1-24 semitones. Past an octave down, the join gets darker as well as lower. Wider leaps are left as separate notes. |
 | **Gap allowed** | How long after the last note ends a new note still counts as joined, 0-250 ms. Longer than that is a rest. |
 | **Lowest note**, **Highest note** | The instrument's playable range, as MIDI note numbers (C4 is 60; in Kontakt that key is called C3). Notes outside it are taken for keyswitches: they still reach the instrument, but play no part in the line. As it comes, every note counts as music. |
+| **Legato strength** | How much of the join is made, 0-100%. It shortens the glide and eases off the attack hiding, the dip and the old note cut together. At 50% the new note's attack is 6 dB quieter instead of 25 and the old note's ringing 12 dB quieter instead of 23. Turn it down for a patch that is nearly good enough by itself. 0% is the instrument untouched. |
+| **Tone from the new note** | How far the join takes on the new note's tone before handing over to it, 0-100%. Try it where the two notes differ - a wide interval, soft into loud. The glide itself is still the old note's sound. |
+| **Unclear or fading sound** | **Ease Off** - where the old note is too noisy to copy, or is dying away (plucked, struck or short notes), the join is made more gently or left out. **Join Anyway** - joins it regardless. |
+| **MIDI channel** | Which channel's notes are the line. All, or one. |
+| **Legato switch CC** | A controller that turns joining on (64 or more) and off (under 64), for passages you want left alone. -1 is none. Put it a little before the note it is for. |
+| **Key for the library's own legato** | If your library has a legato of its own on a keyswitch, that key's note number. While it is chosen, Legato Creator stays out of the way; the next keyswitch outside the playable range brings it back, so set *Lowest note* or *Highest note* too. -1 is none. |
 
 Every setting is a REAPER slider, so it can be automated - a passage of
 slides, a run with a shorter transition.
@@ -86,7 +95,25 @@ At the top, where the notes are coming from - or, in red, that none are,
 and what to do. Then what it has done since you pressed play: "Joined 12
 notes. Left 3 alone: 2 in chords, 1 leap over 12 semitones." Then the
 last six seconds you heard: the notes as grey bars, each join as a yellow
-line showing the glide it made.
+line showing the glide it made. "3 of them gently" means the sound was hard to
+copy, so less of the join was made (see *Unclear or fading sound*). When
+something has switched legato off, the top line says what, and how to turn it
+back on.
+
+**Options → Start From** sets the sliders for a kind of instrument, to go on
+from by ear:
+
+| | Transition | Style | Attack hide | Dip | Old note cut | New note's tone |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Solo Strings** | 110 ms | By Velocity | 110 ms | 1.5 dB | 24 dB | 50% |
+| **String Ensemble** | 140 ms | Legato | 160 ms | 1 dB | 16 dB | 50% |
+| **Woodwinds** | 50 ms | Legato | 70 ms | 1 dB | 24 dB | 50% |
+| **Brass** | 80 ms | Legato | 110 ms | 3 dB | 20 dB | 50% |
+| **Choir** | 180 ms | Legato | 180 ms | 0.5 dB | 16 dB | 50% |
+| **As It Comes** | 90 ms | Legato | 100 ms | 1.5 dB | 24 dB | 0% |
+
+It moves those six sliders once and leaves the rest alone; the one your sliders
+match is ticked. These are reasoned starting points, not yet tuned by ear.
 
 **Options → Text Size** at the top right makes the window's words larger, up
 to 200%; Cmd+= and Cmd+- (Ctrl on Windows) do the same, Cmd+0 puts it back.
@@ -125,10 +152,10 @@ Record your part first, or bypass it while you play.
   to be told apart, so the old note's fundamental rings on as the library
   plays it; from its second harmonic up it's cut.
 - **One line per track.** Chords and divisi are left alone; split lines
-  onto their own tracks to have each joined. MIDI channels aren't told
-  apart.
+  onto their own tracks to have each joined.
 - **Pitched, sustained instruments only.** Strings, winds, brass, voices.
-  Not percussion, not plucked or struck instruments.
+  Not percussion, not plucked or struck instruments: those are left alone,
+  unless you choose Join Anyway.
 - **It hasn't been heard in REAPER yet.** Everything above was measured by
   running the plug-ins themselves against a stand-in library (see
   *Checking it*). How it sounds with your libraries is the real test -
@@ -171,6 +198,13 @@ held - legato is one line at a time. If it says nothing at all, the notes
 have gaps longer than *Gap allowed*: overlap them slightly, as you would for
 a legato library, or raise it.
 
+**It says legato is off.** It names what turned it off: *Legato strength* at
+0%, the *Legato switch CC*, or the key for the library's own legato.
+
+**Notes are left alone as "too unclear or fading to copy".** The old note was
+noisy, or dying away like a plucked one. If the join sounds fine to you anyway,
+set *Unclear or fading sound* to Join Anyway.
+
 **The join sounds late or early.** It's timed for playback; if you're
 playing live through it, it's 250 ms late by design (see *Timing*).
 
@@ -187,6 +221,6 @@ real plug-ins, and measures what comes out: the pitch path of each join,
 the attack, the loudness, the old note's harmonics, every slider doing what
 it says, which notes are joined and which aren't, MIDI passing through
 untouched, and the window - every word 7:1 on what's under it, nothing off
-the edge from 100% to 200%, the keys and the Options menu. 244 checks in
+the edge from 100% to 200%, the keys and the Options menu. 366 checks in
 all. Every test was proved by breaking the code on purpose and watching it
 fail (`tools/bite.sh`).

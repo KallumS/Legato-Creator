@@ -1,7 +1,7 @@
 desc:Legato Creator
 //tags: legato orchestral transitions sample library
 //author: Kallum Shah
-//version: 1.5
+//version: 1.6
 //
 // Joins the notes of a line the way a legato patch does, for an instrument
 // that has no legato of its own - using the instrument's own sound.
@@ -25,6 +25,10 @@ desc:Legato Creator
 //      sustain takes over with a short crossfade.
 //   4. A's ringing release under B is taken down at A's harmonics only
 //      (where B has none of its own), so the old note does not hang on.
+//
+// Legato strength scales all four together. A copy of B's own sustain can take
+// over from A's before the end ("Tone from the new note"). Where A's sound is
+// too unclear to copy well, the join is made more gently or not at all.
 //
 // It looks 250 ms ahead to do this, and tells REAPER so; REAPER plays the
 // track that much earlier on playback, so it stays in time. Playing live
@@ -56,6 +60,12 @@ slider9:0<0,19,1{Midnight Yellow,Violet Lime,Crimson Night,Obsidian,Silver Lagoo
 slider10:0<0,1,1{On,Off}>-Fades
 slider11:0<0,127,1>Lowest note (C4 is 60)
 slider12:127<0,127,1>Highest note (C4 is 60)
+slider13:100<0,100,1>Legato strength (%)
+slider14:0<0,100,1>Tone from the new note (%)
+slider15:0<0,1,1{Ease Off,Join Anyway}>Unclear or fading sound
+slider16:0<0,16,1{All,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16}>MIDI channel
+slider17:-1<-1,119,1>Legato switch CC (-1 is none)
+slider18:-1<-1,127,1>Key for the library's own legato (-1 is none)
 
 @init
 gfx_ext_retina = 1;
@@ -76,11 +86,12 @@ HELD = LINE + 128;         // 128 note-on times, -1 when up
 HIS = HELD + 128;          // what was played, for the window: 64 x 8
 HISN = 64; HISF = 8;
 DIRECT = HIS + HISN * HISF; // direct MIDI this block: 256 x 4
-GR = DIRECT + 1024;        // grains: 40 x 8 (four octaves up needs 33 at once)
-GRN = 40; GRF = 8;
+GR = DIRECT + 1024;        // grains: 56 x 8 (four octaves up needs 33 at once, and B's own)
+GRN = 56; GRF = 8;
 CN = 131072; CMASK = CN - 1;
 CL = GR + GRN * GRF; CR = CL + CN;
-MEMEND = CR + CN;
+CYA = CR + CN;             // a cycle of A's copy, 64 points
+MEMEND = CYA + 64;
 memset(0, 0, MEMEND);
 
 // Join fields
@@ -88,15 +99,23 @@ J_TB = 0; J_A = 1; J_B = 2; J_VEL = 3; J_TSRAW = 4; J_D = 5; J_K = 6;
 J_TEND = 7; J_RS = 8; J_LIM = 9; J_PA = 10; J_LEVA = 11; J_PB = 12;
 J_LEVB = 13; J_STATE = 14; J_TSFRESH = 15; J_TAOFF = 16; J_TAON = 17;
 J_HIS = 18; J_REGION = 19; J_SUP = 20; J_TBOFF = 21; J_CANCEL = 22;
+J_AMT = 23; J_FIT = 24; J_LIVE = 25; J_D0 = 26; J_BFROM = 27; J_BTO = 28;
+J_EASED = 29;
+// J_AMT: how much of the join is made, 0 to 1 (Legato strength x J_FIT, how fit
+// A is to be copied)
 // J_STATE: 0 waiting for A's sound, 1 ready, 2 played, 3 left alone
 
 // History reasons (shown in the window)
 R_FIRST = 0; R_JOINED = 1; R_CHORD = 2; R_LEAP = 3; R_REPEAT = 4;
-R_SHORT = 5; R_REST = 6;
+R_SHORT = 5; R_REST = 6; R_OFF = 7; R_UNCLEAR = 8;
 
 BIG = 2^52;
 LA = floor(0.25 * srate);
 chordwin = 0.035 * srate;
+// How well A repeats from one cycle to the next, and how fast it is dying away
+// (dB a second): a join is made in full at CLEAR1 and FADE1, not at all at CLEAR0
+// or FADE0, in part between; under LEAST of it, it is not worth making.
+CLEAR0 = 0.5; CLEAR1 = 0.75; FADE1 = 20; FADE0 = 40; LEAST = 0.25;
 // No join starts sounding until the wait for a chord is over.
 maxpre = min(0.9 * LA, LA - chordwin - 1);
 pdc_delay = LA; pdc_bot_ch = 0; pdc_top_ch = 2; pdc_midi = 0;
@@ -117,9 +136,10 @@ nin = 0;
 jw = 0; ja = 0; jb = 0; jp = 0;
 hw = 0; linew = 0;
 tune = 1;
-v_active = 0; v_w = 0; g_cur = 1; v_top = 0;
+v_active = 0; v_w = 0; g_cur = 1; v_top = 0; v_dry = 0; v_tone = 0; v_bj = 0;
 tap_rd = 0; source = 0; direct_seen = 0;
 n_joined = 0; n_chord = 0; n_leap = 0; n_repeat = 0; n_short = 0; n_range = 0;
+n_off = 0; n_unclear = 0; n_eased = 0; chan_was = -1; fp_clear = 0;
 
 function midiperiod(n) ( srate / (440 * 2 ^ ((n - 69) / 12)) );
 
@@ -180,6 +200,7 @@ function findperiod(b1, b2, mask, endpos, p0)
   kr0 >= top - 0.04 ? ( best = kl0; bestr = kr0; )
   : kr1 >= top - 0.04 ? ( best = kl1; bestr = kr1; )
   : ( best = kl2; bestr = kr2; );
+  fp_clear = max(0, bestr);   // how well the sound repeats, 0 to 1
   bestr > 0.6 ? (
     cand = best;
     W = min(8192, max(floor(cand * 3), floor(0.02 * srate)));
@@ -213,6 +234,16 @@ function reasoncount(r) (
   r == R_LEAP ? n_leap += 1;
   r == R_REPEAT ? n_repeat += 1;
   r == R_SHORT ? n_short += 1;
+  r == R_OFF ? n_off += 1;
+  r == R_UNCLEAR ? n_unclear += 1;
+);
+
+// Is legato switched off just now: by Legato strength at 0, by the CC, or by
+// the library's own legato being chosen? The last two are kept in gmem, not
+// here: @init runs again when playback starts, and the instrument does not
+// forget its articulation then.
+function legatooff() (
+  strength <= 0 || (swcc >= 0 && gmem[gbase + 5] == swcc + 1) || (ownkey >= 0 && gmem[gbase + 6] == ownkey + 1);
 );
 
 function noteon(n, v, t) local(a, cand, iv, j, d, k, pre, h, reason, chord)
@@ -225,7 +256,7 @@ function noteon(n, v, t) local(a, cand, iv, j, d, k, pre, h, reason, chord)
   chord && jw > 0 ? (
     j = JN + ((jw - 1) % JRING) * JF;
     j[J_TB] == line_on && j[J_STATE] != 3 ? (
-      j[J_STATE] == 2 ? ( n_joined -= 1; j[J_TBOFF] = j[J_TSRAW]; );
+      j[J_STATE] == 2 ? ( n_joined -= 1; n_eased -= j[J_EASED]; j[J_TBOFF] = j[J_TSRAW]; );
       j[J_CANCEL] = 1; j[J_STATE] = 3;
       (j[J_HIS])[3] = R_CHORD;
       reasoncount(R_CHORD);
@@ -241,6 +272,7 @@ function noteon(n, v, t) local(a, cand, iv, j, d, k, pre, h, reason, chord)
   cand ? (
     iv == 0 ? reason = R_REPEAT
     : abs(iv) > maxleap ? reason = R_LEAP
+    : legatooff() ? reason = R_OFF
     : reason = R_JOINED;
   );
   h = hisadd(t, n, reason);
@@ -257,7 +289,7 @@ function noteon(n, v, t) local(a, cand, iv, j, d, k, pre, h, reason, chord)
     j = JN + (jw % JRING) * JF;
     memset(j, 0, JF);
     j[J_TB] = t; j[J_A] = a; j[J_B] = n; j[J_VEL] = v;
-    j[J_D] = d; j[J_K] = k;
+    j[J_D] = d; j[J_D0] = d; j[J_K] = k; j[J_AMT] = strength;
     j[J_TSRAW] = t - pre; j[J_TSFRESH] = t - pre;
     j[J_TEND] = t + max(hide, d - pre + 0.005 * srate);
     j[J_TAON] = line_on;
@@ -304,12 +336,17 @@ function alloff(t) local(n) (
 );
 
 function handle(t, m1, m2, m3) local(st) (
-  st = m1 & 240;
+  st = chan > 0 && (m1 & 15) + 1 != chan ? 0 : m1 & 240;
   // a note outside the playable range is a keyswitch, not music: it takes no
   // part in the line at all, held or not
-  st == 144 && m3 > 0 ? ( m2 >= rangelo && m2 <= rangehi ? noteon(m2, m3, t) : n_range += 1; )
+  st == 144 && m3 > 0 ? (
+    ownkey >= 0 && m2 == ownkey ? gmem[gbase + 6] = ownkey + 1
+    : m2 >= rangelo && m2 <= rangehi ? noteon(m2, m3, t)
+    : ( n_range += 1; gmem[gbase + 6] = 0; );   // another articulation chosen
+  )
   : st == 128 || st == 144 ? noteoff(m2, t)
-  : st == 176 && (m2 == 120 || m2 == 123) ? alloff(t);
+  : st == 176 && (m2 == 120 || m2 == 123) ? alloff(t)
+  : st == 176 && m2 == swcc ? gmem[gbase + 5] = m3 < 64 ? swcc + 1 : 0;
 );
 
 // The pitch heard at input time q: the line's latest note-on at or before q.
@@ -324,13 +361,47 @@ function noteat(q) local(i, n, best, bt) (
   best;
 );
 
+// How much of join j is made, and so how long its glide is and when it starts.
+function setamount(j, amt) local(h) (
+  j[J_AMT] = amt;
+  amt < 1 ? (
+    j[J_D] = max(0.002 * srate, j[J_D0] * amt);
+    j[J_TSRAW] = j[J_TB] - 0.7 * j[J_D];
+    j[J_TEND] = j[J_TB] + max(hide, 0.3 * j[J_D] + 0.005 * srate);
+    h = j[J_HIS]; h[4] = j[J_TSRAW]; h[5] = j[J_D];
+  );
+);
+
+// How fit A's sound is to be copied, 0 to 1: it has to repeat, and to last - a
+// copy of a plucked note would go on singing while the note itself died away.
+function fitness(rs, lim) local(n, a, b, f) (
+  f = (fp_clear - CLEAR0) / (CLEAR1 - CLEAR0);
+  n = floor(0.5 * min(0.4 * srate, lim - rs));
+  n >= 0.05 * srate ? (
+    a = rms(HL, HR, HMASK, lim - 2 * n, n); b = rms(HL, HR, HMASK, lim - n, n);
+    a > 0 && b > 0 ? f = min(f, (FADE0 - 20 * log10(a / b) / (n / srate)) / (FADE0 - FADE1));
+  );
+  max(0, min(1, f));
+);
+
+// Will the copy already be sounding when join j starts (a run)? Then it carries
+// on from there, and how A sounds does not matter.
+function carries(j) local(pj) (
+  pj = JN + ((ja - 1) % JRING) * JF;
+  ja > 0 && pj[J_STATE] != 3 && pj[J_LIVE] && min(pj[J_TEND], pj[J_TBOFF]) > j[J_TSRAW] ? pj : 0;
+);
+
 // A's sound has arrived: measure it and decide whether it can be copied.
-function analyse_a(j) local(lim, rs, pm, pa, s, r) (
+function analyse_a(j) local(lim, rs, pm, pa, s, r, c, pj) (
   lim = min(j[J_TB], j[J_TAOFF]) - floor(0.003 * srate);
   // skip A's own attack: Attack hide's worth, or for a short note its back half
   rs = j[J_TAON] + max(floor(0.03 * srate), min(hide, 0.5 * (lim - j[J_TAON])));
   pm = midiperiod(j[J_A]) / tune;
   pa = findperiod(HL, HR, HMASK, lim, pm);
+  pj = carries(j);
+  c = !ease ? 1 : pj ? pj[J_FIT] : fitness(rs, lim);
+  j[J_FIT] = c;
+  setamount(j, strength * c);
   pa > 0 ? (
     // how far the instrument sits from A = 440, whole octaves aside
     r = midiperiod(j[J_A]) / pa;
@@ -342,7 +413,8 @@ function analyse_a(j) local(lim, rs, pm, pa, s, r) (
   j[J_REGION] = lim - rs >= max(4 * pa, 0.02 * srate);
   j[J_LEVA] = rms(HL, HR, HMASK, lim - floor(min(0.03 * srate, max(pa, lim - rs))), floor(min(0.03 * srate, max(pa, lim - rs))));
   j[J_TSFRESH] = max(j[J_TSRAW], rs + 2 * pa);
-  j[J_TSFRESH] > j[J_TB] - 0.005 * srate ? j[J_REGION] = 0;
+  j[J_TSFRESH] > j[J_TB] - min(0.005 * srate, 0.69 * j[J_D]) ? j[J_REGION] = 0;
+  j[J_LIVE] = pj || j[J_REGION];
   // the old-note cut for A, from B's start (or, where frames are short, from
   // when a chord is ruled out)
   s = SUP + (supw % SUPN) * SUPF;
@@ -350,6 +422,9 @@ function analyse_a(j) local(lim, rs, pm, pa, s, r) (
   j[J_SUP] = s;
   supw += 1;
   j[J_STATE] = j[J_CANCEL] ? 3 : 1;
+  j[J_STATE] == 1 && j[J_AMT] < LEAST * strength ? (
+    j[J_STATE] = 3; (j[J_HIS])[3] = R_UNCLEAR; reasoncount(R_UNCLEAR);
+  );
 );
 
 // B's sustain has arrived (after the old-note cut): measure its pitch and
@@ -365,6 +440,7 @@ function analyse_b(j) local(nx, from, w, pb, pm) (
     pb = findperiod(PL, PR, PMASK, from + w, pm);
     j[J_PB] = pb;
     j[J_LEVB] = rms(PL, PR, PMASK, from, w);
+    j[J_BFROM] = from; j[J_BTO] = from + w;
   );
 );
 
@@ -413,7 +489,8 @@ function doframe(q0) local(qc, any, s, i, k, idx, w, f0, fb, binhz, nb, h, f, m,
         tend = (s[2])[J_TAOFF] < BIG ? max(s[1], (s[2])[J_TAOFF]) + srate : BIG;
         env = min(1, (qc - s[1]) / max(1, 0.5 * hide));
         qc > tend ? env *= max(0, 1 - (qc - tend) / (0.4 * srate));
-        depth = cut * env;
+        depth = (s[2])[J_AMT] < 1 ? 1 - 10 ^ (-cutdb * (s[2])[J_AMT] / 20) : cut;
+        depth *= env;
         h = 1;
         while (h * f0 < min(0.45 * srate, 16000) && depth > 0) (
           f = h * f0;
@@ -469,6 +546,89 @@ function spacing(sem) (
   v_str = max(1, v_pout / (2 * v_pa));
 );
 
+// ---- tone from the new note ----
+//
+// Once B's sustain has been measured, a copy of it takes over from A's, laid
+// down at the same moments, so at the same pitch. B's cycles are lined up with
+// A's where they agree best, and the two weighed so that together they stay as
+// loud as either alone.
+
+// Move v_bsrc, by up to `reach` of B's cycle either way in `steps` steps, to where
+// B best agrees with the piece of A being laid down now (at v_src).
+function tone_fit(reach, steps) local(i, k, e, u, half, w, a, c, ca, cb, best, off, at) (
+  half = v_pa * v_str;
+  ca = 0; i = 0;
+  loop(64,
+    a = 0;
+    u = i * v_pout / 64 - v_pout * (1 + floor(half / v_pout));
+    while (u < half) (
+      u > -half ? ( w = 0.5 + 0.5 * cos($pi * u / half); e = v_src + u / v_str; a += w * (hread(CL, CMASK, e) + hread(CR, CMASK, e)); );
+      u += v_pout;
+    );
+    CYA[i] = a; ca += a * a;
+    i += 1;
+  );
+  best = -1; at = v_bsrc; k = 0;
+  loop(steps + 1,
+    off = v_bsrc + v_bp * reach * (2 * k / steps - 1);
+    c = 0; cb = 0; i = 0;
+    loop(64,
+      e = off + i * v_bp / 64;
+      a = hread(PL, PMASK, e) + hread(PR, PMASK, e);
+      c += CYA[i] * a; cb += a * a;
+      i += 1;
+    );
+    c = ca > 0 && cb > 0 ? c / sqrt(ca * cb) : 0;
+    c > best ? ( best = c; at = off; );
+    k += 1;
+  );
+  v_bsrc = at; v_bagree = max(0, best);
+);
+
+function tone_start(j) (
+  v_btried = j[J_TB];
+  j[J_LEVB] > 0 ? (
+    v_bj = j; v_bp = j[J_PB]; v_blev = v_leva / j[J_LEVB];
+    v_bsrc = j[J_BFROM] + 1.5 * v_bp; v_bnew = 1; v_bfit = 0;
+    v_bt0 = max(nin - LA, j[J_TB]);
+  );
+);
+
+function tone_grain(p, ga) local(c, w, n, i, g, str, half, hi, nx, going) (
+  going = v_j == v_bj;
+  // up to its full share by the time B's own sound takes over; and away again
+  // over 40 ms when the line moves on
+  c = going ? min(1, max(0, (v_epoch - v_bt0) / max(1, v_bj[J_TEND] - v_bt0))) : 0;
+  going ? v_tone = tone * (0.5 - 0.5 * cos($pi * c)) : v_tone = max(0, v_tone - v_pout / (0.04 * srate));
+  !going && v_tone <= 0 ? v_bj = 0;
+  // lined up when it starts, and kept so (every 5 ms) while both can be heard:
+  // vibrato pulls them apart, and the upper harmonics would cancel
+  v_bnew ? ( tone_fit(0.5, 64); v_bnew = 0; v_bfit = v_epoch; )
+  : v_tone > 0 && v_tone < 0.98 && v_epoch - v_bfit > 0.005 * srate ? ( tone_fit(0.08, 16); v_bfit = v_epoch; );
+  v_tone > 0 && ga ? (
+    w = v_tone;
+    n = 1 / sqrt((1 - w) * (1 - w) + w * w + 2 * v_bagree * w * (1 - w));
+    ga[6] = (1 - w) * n;
+    i = 0;
+    while (i < GRN && (GR + i * GRF)[0] > 0) ( i += 1; );
+    i < GRN ? (
+      g = GR + i * GRF;
+      str = max(1, v_pout / (2 * v_bp)); half = v_bp * str;
+      g[0] = 1; g[1] = v_bsrc - v_bp; g[2] = p - (v_epoch - half); g[3] = half; g[4] = 1 / str;
+      g[5] = 1; g[6] = w * n * v_blev / v_lev;
+      v_top = max(v_top, i + 1);
+    );
+  );
+  // B's next cycle: on with the music, but never past what is there of B alone
+  v_bj ? (
+    nx = v_bj[J_BTO] + max(0, nin - LA - v_bt0);
+    hi = min(nx, v_bj[J_TBOFF]) - v_bp;
+    line_on > v_bj[J_TB] ? hi = min(hi, line_on - v_bp);
+    v_bsrc += v_bp * floor(v_pout / v_bp + 0.5);
+    while (v_bsrc > hi && v_bsrc - v_bp >= v_bj[J_BFROM] + v_bp) ( v_bsrc -= v_bp; );
+  );
+);
+
 function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, steps) (
   spacing(v_sem);
   hg = v_pa;                      // two of A's cycles, whatever the new spacing
@@ -497,8 +657,11 @@ function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, steps) (
     g[2] = p - (v_epoch - hg * v_str);  // how far in we already are
     g[3] = hg * v_str;              // half its length, as laid down
     g[4] = 1 / v_str;               // source samples per sample
+    g[5] = 0;                       // from CL and CR
+    g[6] = 1;                       // its weight
     v_top = max(v_top, i + 1);
   );
+  v_bj ? tone_grain(p, g);
   v_epoch += v_pout;
 );
 
@@ -506,13 +669,16 @@ function grain_spawn(p) local(g, i, e, tgt, hg, lo, hi, steps) (
 // built from one piece of A laid over itself at that spacing.
 function copypower(sem) local(e, n, m, u, w, a, b, sum, half, i) (
   spacing(sem);
-  e = v_lim - 2 * v_pa - 2;
+  // cut where the copy's own pieces are, or it is another sound that is measured
+  e = v_src + v_pa * floor((v_lim - 2 * v_pa - 2 - v_src) / v_pa);
   half = v_pa * v_str;
   n = max(8, floor(v_pout + 0.5));
   sum = 0; i = 0;
   loop(n,
+    // every piece that reaches this point, from the one laid down last before it
+    // is over to the next, which has begun
     a = 0; b = 0;
-    u = i * v_pout / n - v_pout * floor(half / v_pout);
+    u = i * v_pout / n - v_pout * (1 + floor(half / v_pout));
     while (u < half) (
       u > -half ? (
         w = 0.5 + 0.5 * cos($pi * u / half);
@@ -535,6 +701,27 @@ function copylevel(sem) local(q) (
   q > 0 && v_pow0 > 0 ? max(0.1, min(16, sqrt(v_pow0 / q))) : 1;
 );
 
+// Where in the cycle from p on A is strongest, in samples after p. Pieces are cut
+// around there. Cut around a weak part, the strong part falls where one piece fades
+// into the next, and moved in pitch it is heard twice: some harmonics all but
+// cancel, and which ones would depend on the instant the join began.
+function centre(p) local(k, i, u, w, e, q, a, b, best, at) (
+  best = -1; at = 0; k = 0;
+  loop(32,
+    e = 0; i = -16;
+    loop(33,
+      u = i / 32; w = cos($pi * u); w *= w;
+      q = p + (k / 32 + u - 2) * v_pa;      // two cycles back, where A is sure to be
+      a = hread(CL, CMASK, q); b = hread(CR, CMASK, q);
+      e += w * (a * a + b * b);
+      i += 1;
+    );
+    e > best ? ( best = e; at = k * v_pa / 32; );
+    k += 1;
+  );
+  at;
+);
+
 function voice_start(j, p, fresh) local(i, n) (
   fresh ? (
     i = 0; loop(GRN, (GR + i * GRF)[0] = 0; i += 1;);
@@ -549,8 +736,11 @@ function voice_start(j, p, fresh) local(i, n) (
       i += 1;
     );
     v_srcnote = j[J_A]; v_leva = max(j[J_LEVA], 0.000001);
-    v_sem = 0; v_src = p; v_epoch = p; v_frozen = 0; g_cur = 1;
+    // from the piece before, so that two always meet at p
+    v_src = p + centre(p) - v_pa; v_epoch = v_src;
+    v_sem = 0; v_frozen = 0; g_cur = 1;
     v_pow0 = copypower(0); v_lev = 1;
+    v_bj = 0; v_tone = 0; v_btried = -BIG; v_dry = 0;
     grain_spawn(p);
   );
   v_active = 1;
@@ -562,6 +752,21 @@ function voice_start(j, p, fresh) local(i, n) (
   (j[J_HIS])[3] = R_JOINED;
   (j[J_HIS])[4] = p;
   reasoncount(R_JOINED);
+  j[J_AMT] < 0.999 * strength ? ( j[J_EASED] = 1; n_eased += 1; );
+);
+
+function settings() (
+  trans_t = slider1 / 1000 * srate;
+  style = slider2;
+  hide = slider3 / 1000 * srate;
+  diplin = 1 - 10 ^ (-slider4 / 20);
+  cutdb = slider5;
+  cut = slider5 > 0 ? 1 - 10 ^ (-slider5 / 20) : 0;
+  maxleap = slider6;
+  gap = slider7 / 1000 * srate;
+  rangelo = min(slider11, slider12); rangehi = max(slider11, slider12);
+  strength = slider13 / 100; tone = slider14 / 100; ease = slider15 < 0.5;
+  chan = slider16; swcc = slider17; ownkey = slider18;
 );
 
 // ---- the window's helpers (used by @gfx only) ----
@@ -850,19 +1055,41 @@ function u_note(s, n) local(k, i) (
 );
 function u_ny(n) ( u_ry + u_rh - (n - u_lo + 0.5) * u_rh / (u_hi - u_lo + 1) );
 function u_tx(t) ( u_rx + (t - u_t0) / u_span * u_rw );
+// Options -> Start From: settings to begin with for a kind of instrument. It
+// sets the sliders once and is not itself a setting, so nothing overrides what is
+// changed by hand afterwards.
+U_KINDS = 6;
+function u_kind(n) (
+  n == 0 ? ( #u_kn = "Solo Strings";    u_k1 = 110; u_k2 = 2; u_k3 = 110; u_k4 = 1.5; u_k5 = 24; u_k6 = 50; )
+  : n == 1 ? ( #u_kn = "String Ensemble"; u_k1 = 140; u_k2 = 0; u_k3 = 160; u_k4 = 1;   u_k5 = 16; u_k6 = 50; )
+  : n == 2 ? ( #u_kn = "Woodwinds";       u_k1 = 50;  u_k2 = 0; u_k3 = 70;  u_k4 = 1;   u_k5 = 24; u_k6 = 50; )
+  : n == 3 ? ( #u_kn = "Brass";           u_k1 = 80;  u_k2 = 0; u_k3 = 110; u_k4 = 3;   u_k5 = 20; u_k6 = 50; )
+  : n == 4 ? ( #u_kn = "Choir";           u_k1 = 180; u_k2 = 0; u_k3 = 180; u_k4 = 0.5; u_k5 = 16; u_k6 = 50; )
+  :          ( #u_kn = "As It Comes";     u_k1 = 90;  u_k2 = 0; u_k3 = 100; u_k4 = 1.5; u_k5 = 24; u_k6 = 0; );
+);
+function u_kinds(m) local(i) (
+  strcat(m, "|>Start From"); i = 0;
+  loop(U_KINDS,
+    u_kind(i);
+    strcat(m, i == U_KINDS - 1 ? "|<" : "|");
+    slider1 == u_k1 && slider2 == u_k2 && slider3 == u_k3 && slider4 == u_k4 && slider5 == u_k5 && slider14 == u_k6 ? strcat(m, "!");
+    strcat(m, #u_kn);
+    i += 1;
+  );
+);
+function u_start(n) (
+  u_kind(n);
+  slider1 = u_k1; slider2 = u_k2; slider3 = u_k3; slider4 = u_k4; slider5 = u_k5; slider14 = u_k6;
+  sliderchange(slider1); sliderchange(slider2); sliderchange(slider3);
+  sliderchange(slider4); sliderchange(slider5); sliderchange(slider14);
+);
 function u_size(v) ( slider8 = max(100, min(200, v)); sliderchange(slider8); );
 
 @slider
-trans_t = slider1 / 1000 * srate;
-style = slider2;
-hide = slider3 / 1000 * srate;
-diplin = 1 - 10 ^ (-slider4 / 20);
-cut = slider5 > 0 ? 1 - 10 ^ (-slider5 / 20) : 0;
-maxleap = slider6;
-gap = slider7 / 1000 * srate;
-rangelo = min(slider11, slider12); rangehi = max(slider11, slider12);
+settings();
 
 @block
+settings();   // the window's menu sets sliders too, and @slider does not see that
 // Notes: from Legato Creator MIDI on this track if it is there, else from
 // whatever MIDI reaches here. Everything is passed on unchanged.
 ndirect = 0;
@@ -877,6 +1104,8 @@ while (midirecv(ofs, m1, m2, m3)) (
 track = get_host_placement(chainpos, tflags);
 gbase = 4096 + (((track + 2) * 4 + (tflags & 3)) % 2040) * 512;
 serial = gmem[gbase];
+// another channel: whatever was held on the old one will not be seen to end
+chan != chan_was ? ( chan_was >= 0 ? alloff(nin); chan_was = chan; );
 // Legato Creator MIDI counts blocks in [0]; this counts back in [2]. They
 // differ only if Legato Creator MIDI ran since the last block here.
 tap = serial != gmem[gbase + 2];
@@ -951,24 +1180,38 @@ v_active || v_w > 0 ? (
   c = 0.5 - 0.5 * cos($pi * y);
   v_sem = v_semfrom + (v_semto - v_semfrom) * c;
   v_lev = v_levfrom * (v_levto / v_levfrom) ^ c;
-  gt = (v_gfrom + (v_gto - v_gfrom) * c) * (1 - diplin * sin($pi * x));
+  gt = (v_gfrom + (v_gto - v_gfrom) * c) * (1 - diplin * j[J_AMT] * sin($pi * x));
   g_cur += (gt - g_cur) * 0.002 * 48000 / srate;
   vend = min(j[J_TEND], j[J_TBOFF]);
   v_active && p >= vend ? v_active = 0;
   v_active ? v_w = min(1, v_w + 1 / (0.008 * srate))
            : v_w = max(0, v_w - 1 / (0.03 * srate));
+  // Made in part, the join leaves some of B's own start in the sound: from its
+  // note-on, not before, or two pitches would sound at once.
+  gt = p >= j[J_TB] ? 1 - j[J_AMT] : 0;
+  v_active ? v_dry += max(-1 / (0.008 * srate), min(1 / (0.008 * srate), gt - v_dry));
   v_w > 0 ? (
-    while (spacing(v_sem); p >= v_epoch - v_pa * v_str;) ( grain_spawn(p); );
-    vl = 0; vr = 0; ws = 0;
+    while (spacing(v_sem);
+           p >= v_epoch - max(v_pa * v_str, v_tone > 0 ? max(v_bp, 0.5 * v_pout) : 0);) (
+      v_active && tone > 0 && !v_bj && j[J_PB] > 0 && v_btried != j[J_TB] ? tone_start(j);
+      grain_spawn(p);
+    );
+    vl = 0; vr = 0;
     i = 0;
     loop(v_top,
       g = GR + i * GRF;
       g[0] > 0 ? (
-        w = 0.5 - 0.5 * cos($pi * g[2] / g[3]);
-        pos = g[1] + g[2] * g[4];
-        vl += w * hread(CL, CMASK, pos);
-        vr += w * hread(CR, CMASK, pos);
-        ws += w;
+        g[2] >= 0 ? (
+          w = (0.5 - 0.5 * cos($pi * g[2] / g[3])) * g[6];
+          pos = g[1] + g[2] * g[4];
+          g[5] ? (
+            vl += w * hread(PL, PMASK, pos);
+            vr += w * hread(PR, PMASK, pos);
+          ) : (
+            vl += w * hread(CL, CMASK, pos);
+            vr += w * hread(CR, CMASK, pos);
+          );
+        );
         g[2] += 1;
         g[2] >= 2 * g[3] ? g[0] = 0;
       );
@@ -980,8 +1223,11 @@ v_active || v_w > 0 ? (
     vl *= ws; vr *= ws;
     v_active ? (
       a = v_w; b = 1 - v_w;                       // in: A and its copy agree
+      v_dry > 0 ? ( b += a * v_dry; a *= sqrt(1 - v_dry * v_dry); );
     ) : (
-      a = sin(0.5 * $pi * v_w); b = cos(0.5 * $pi * v_w);  // out: B is new
+      // out: B is new - from whatever share of it was let through
+      x = v_w * (0.5 * $pi - (v_dry > 0 ? asin(v_dry) : 0));
+      a = sin(x); b = cos(x);
     );
     spl0 = dryl * b + vl * a;
     spl1 = dryr * b + vr * a;
@@ -1044,9 +1290,11 @@ u_open ? (
           slider8 == 100 ? "!" : "", slider8 == 125 ? "!" : "",
           slider8 == 150 ? "!" : "", slider8 == 200 ? "!" : "");
   gfx_x = u_bx; gfx_y = u_by + u_bh;
+  u_kinds(#u_menu);
   kt_items(#u_menu);
   u_choice = gfx_showmenu(#u_menu);
-  kt_took(u_choice, 5);
+  u_choice >= 5 && u_choice < 5 + U_KINDS ? u_start(u_choice - 5);
+  kt_took(u_choice, 5 + U_KINDS);
   u_choice > 0 && u_choice < 5 ? u_size(75 + 25 * u_choice + (u_choice == 4 ? 25 : 0));
 );
 
@@ -1059,6 +1307,12 @@ source == 1 ? (
   #u_msg = "No notes are arriving. Put Legato Creator MIDI before your instrument on this track.";
   u_mcol = C_WARN;
 );
+// Switched off is worth saying before anything else that is going well.
+source ? (
+  strength <= 0 ? ( #u_msg = "Legato is off: Legato strength is at 0%."; )
+  : swcc >= 0 && gmem[gbase + 5] == swcc + 1 ? ( sprintf(#u_msg, "Legato is off. Send CC %d at 64 or more to turn it on.", swcc); )
+  : ownkey >= 0 && gmem[gbase + 6] == ownkey + 1 ? ( u_note(#u_n1, ownkey); sprintf(#u_msg, "Legato is off: %s chose the library's own. Another keyswitch turns it on.", #u_n1); );
+);
 // Beside the button while that leaves it room; under it when it would not.
 u_mw = u_bx - 2 * u_pad;
 u_mw >= 0.6 * (gfx_w - 2 * u_pad) ? (
@@ -1069,8 +1323,10 @@ u_mw >= 0.6 * (gfx_w - 2 * u_pad) ? (
 );
 
 // What was done since playback started.
-u_left = n_chord + n_leap + n_repeat + n_short + n_range;
-sprintf(#u_done, "Joined %d %s.", n_joined, n_joined == 1 ? "note" : "notes");
+u_left = n_chord + n_leap + n_repeat + n_short + n_range + n_off + n_unclear;
+sprintf(#u_done, "Joined %d %s", n_joined, n_joined == 1 ? "note" : "notes");
+n_eased > 0 ? ( sprintf(#u_more, ", %d of them gently", n_eased); strcat(#u_done, #u_more); );
+strcat(#u_done, ".");
 u_left > 0 ? (
   sprintf(#u_more, " Left %d alone:", u_left); strcat(#u_done, #u_more);
   u_sep = 0;
@@ -1078,7 +1334,9 @@ u_left > 0 ? (
   n_leap ? ( sprintf(#u_more, "%s %d %s over %d semitones", u_sep ? "," : "", n_leap, n_leap == 1 ? "leap" : "leaps", maxleap); strcat(#u_done, #u_more); u_sep = 1; );
   n_repeat ? ( sprintf(#u_more, "%s %d repeated", u_sep ? "," : "", n_repeat); strcat(#u_done, #u_more); u_sep = 1; );
   n_short ? ( sprintf(#u_more, "%s %d after a note too short to copy", u_sep ? "," : "", n_short); strcat(#u_done, #u_more); u_sep = 1; );
-  n_range ? ( u_note(#u_n1, rangelo); u_note(#u_n2, rangehi); sprintf(#u_more, "%s %d outside %s to %s", u_sep ? "," : "", n_range, #u_n1, #u_n2); strcat(#u_done, #u_more); );
+  n_range ? ( u_note(#u_n1, rangelo); u_note(#u_n2, rangehi); sprintf(#u_more, "%s %d outside %s to %s", u_sep ? "," : "", n_range, #u_n1, #u_n2); strcat(#u_done, #u_more); u_sep = 1; );
+  n_unclear ? ( sprintf(#u_more, "%s %d too unclear or fading to copy", u_sep ? "," : "", n_unclear); strcat(#u_done, #u_more); u_sep = 1; );
+  n_off ? ( sprintf(#u_more, "%s %d with legato off", u_sep ? "," : "", n_off); strcat(#u_done, #u_more); );
   strcat(#u_done, ".");
 );
 // In a window too short for the details, the totals alone.

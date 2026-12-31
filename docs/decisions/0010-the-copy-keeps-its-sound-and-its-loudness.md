@@ -38,6 +38,24 @@ reproduced here. Checking them turned up a third.
 - A run still has its first note's tone and loudness until a note is long
   enough to hand over.
 
+## Since: cut around the strongest part of the cycle (2026-12-31)
+
+Pieces were cut wherever in the cycle the join happened to begin. Cut around a
+weak part, the strong part falls where one piece fades into the next, and once
+moved in pitch it is heard twice: some harmonics nearly cancel. So the same join
+had a different tone, by up to 10 dB, depending on the instant it began. Now
+`centre` finds where in the cycle the old note is strongest, and every piece is
+cut around there. Four wave shapes, four intervals, five starting instants each:
+the tone no longer changes with the instant, and where it changed most (C4 to E4,
+C3 to G3) it ends 0.1 to 1.3 dB from the new note's.
+
+That steadied the loudness enough to show a mistake in this record's own
+measurement: `copypower` left out one of the overlapping pieces, and turned joins
+going down up by about 3 dB. With every piece counted, the join is within 1 dB of
+the new note at all sixteen intervals tested (it was within 3).
+
+This changes how every join sounds, a little.
+
 ## Alternatives
 
 - **A longer ring**: only moves the note where it goes wrong.
