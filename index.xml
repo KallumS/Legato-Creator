@@ -53,6 +53,11 @@
         <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/240311bb3e56aa3a42a9d490a500ec6d99b35dfc/effects/Legato%20Creator.jsfx</source>
         <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/240311bb3e56aa3a42a9d490a500ec6d99b35dfc/effects/Legato%20Creator%20MIDI.jsfx</source>
       </version>
+      <version name="1.6" author="kallums" time="2026-12-31T15:29:07Z">
+        <changelog><![CDATA[Joins are steadier. The same join could sound different depending on the instant it started; now it has the same tone every time. Joins going down were about 3 dB too loud; every join is now within 1 dB of the note it goes to. So joins will sound a little different from 1.5. New: Legato strength (0-100%) for how much of the join is made, for a patch that is nearly good enough by itself. Options → Start From sets the sliders for solo strings, a string ensemble, woodwinds, brass or a choir, to go on from by ear. Tone from the new note lets the join take on the new note's tone before handing over to it. Notes too noisy to copy, or dying away like a plucked note, are joined more gently or left alone (Unclear or fading sound: Join Anyway turns that off). And ways to switch it off: one MIDI channel only, a controller (CC), or the keyswitch for the library's own legato. Measured on a stand-in library; not yet heard in REAPER.]]></changelog>
+        <source file="Legato Creator.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/e4f969822c9a2d22a18c10368e617682dade0fe7/effects/Legato%20Creator.jsfx</source>
+        <source file="Legato Creator MIDI.jsfx">https://raw.githubusercontent.com/KallumS/Legato-Creator/e4f969822c9a2d22a18c10368e617682dade0fe7/effects/Legato%20Creator%20MIDI.jsfx</source>
+      </version>
     </reapack>
 
   </category>
