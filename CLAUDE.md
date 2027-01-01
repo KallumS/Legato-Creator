@@ -31,6 +31,7 @@ release. When in doubt, do what Good Idea does.
 | `index.xml` | The ReaPack index. |
 | `docs/Legato Creator backup 021226.odt` | The first session's conversation (2-8 December 2026), start to finish - your words and the replies, no tool output - as Good Idea keeps its own. |
 | `docs/Legato Creator backup 311226.odt` | The conversation of 29-31 December 2026: the outside review, 1.4 and 1.5. |
+| `docs/Legato Creator backup 010127.odt` | The same conversation to its end, 29 December 2026 to 1 January 2027: also 1.6. |
 | `.github/workflows/check.yml` | GitHub runs `tools/test.sh` on every pull request and every push to the default branch. |
 | `tools/backup_chat.py` | Makes such a backup from a session's transcript (`~/.claude/projects/…/<session>.jsonl`), titled with the dates it ran over. Run it again before a chat is cleared, so the backup reaches its last message. |
 

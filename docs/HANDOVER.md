@@ -27,7 +27,7 @@ Before you change anything, please:
 3. Skim `docs/decisions/README.md` and the latest session log in
    `docs/sessions/`. The whole first conversation is in
    `docs/Legato Creator backup 021226.odt` (and the
-   review, 1.4 and 1.5 in `docs/Legato Creator backup 311226.odt`), if you need what I actually said.
+   review, 1.4, 1.5 and 1.6 in `docs/Legato Creator backup 010127.odt`), if you need what I actually said.
 4. `pip install numpy` if needed, run `tools/test.sh` and confirm
    everything passes before you start.
 

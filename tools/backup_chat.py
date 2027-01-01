@@ -25,8 +25,12 @@ for line in open(src):
     texts = [c] if isinstance(c, str) else [b["text"] for b in c if b.get("type") == "text"]
     for s in texts:
         s = re.sub(r"</?pasted_content[^>]*>\n?", "", s).strip()
-        # system notices are not part of the conversation
-        if (not s or s.startswith("<") or "worker process was restarted" in s
+        s = re.sub(r"<system-reminder>.*?</system-reminder>\n?", "", s, flags=re.S).strip()
+        # system notices are not part of the conversation, nor is the summary
+        # made when a long one is shortened (it quotes paths and private notes)
+        if (not s or s.startswith(("[SYSTEM NOTIFICATION", "This session is being continued from",
+                                    "Something went wrong while you were working."))
+                or e.get("isCompactSummary") or s.startswith("<") or "worker process was restarted" in s
                 or s.startswith("You've hit your") or s == "[Request interrupted by user]"):
             continue
         turns.append((t, s))
